@@ -3147,3 +3147,62 @@ document.addEventListener("DOMContentLoaded", function () {
     updateBeforeAfter(range.value);
 
 });
+
+/* =====================================
+   PROJECT CASE STUDIES - SCROLL REVEAL
+===================================== */
+
+document.addEventListener("DOMContentLoaded", function () {
+
+    const caseCards = document.querySelectorAll(".case-card");
+
+    if (!caseCards.length) return;
+
+    // Browser does not support IntersectionObserver
+    if (!("IntersectionObserver" in window)) {
+        caseCards.forEach(card => {
+            card.classList.add("case-visible");
+            card.style.opacity = "1";
+            card.style.transform = "translateY(0)";
+        });
+        return;
+    }
+
+    const caseObserver = new IntersectionObserver(
+        (entries, observer) => {
+
+            entries.forEach(entry => {
+
+                if (entry.isIntersecting) {
+
+                    entry.target.classList.add("case-visible");
+
+                    observer.unobserve(entry.target);
+                }
+
+            });
+
+        },
+        {
+            threshold: 0.15
+        }
+    );
+
+    caseCards.forEach((card, index) => {
+
+        card.style.transitionDelay = `${index * 100}ms`;
+
+        caseObserver.observe(card);
+
+    });
+
+});
+document.querySelectorAll(".case-card").forEach(card => {
+    card.addEventListener("mouseenter", () => {
+        card.style.boxShadow = "0 10px 30px #d4af3722";
+    });
+
+    card.addEventListener("mouseleave", () => {
+        card.style.boxShadow = "none";
+    });
+});
