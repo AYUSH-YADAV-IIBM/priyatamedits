@@ -1218,7 +1218,7 @@ pricing: "<strong>Our Editing Packages ✨</strong><br><br>Starter — Essential
       portfolio: "Visit the Portfolio section on our website to explore our available video samples and editing styles. 🎥",
       process: "<strong>How It Works</strong><br><br>1. Share your video requirements.<br>2. Discuss style, footage and budget.<br>3. Confirm the price and deadline.<br>4. We edit and share a preview.<br>5. Final delivery after agreed revisions. ✅",
       revisions: "Starter includes 2 revisions. Creator includes 3 revisions. Please confirm the revision terms for Pro before starting your project.",
-      contact: "Contact Priyatam Edits:<br><br><a href='https://wa.me/916205706883' target='_blank' rel='noopener noreferrer'>💬 WhatsApp</a><br><br><a href='mailto:Priyatamkumar84@gmail.com'>📧 Email</a><br><br><a href='https://www.instagram.com/priyatam.cuts/' target='_blank' rel='noopener noreferrer'>📸 Instagram</a>",
+      contact: "Contact Priyatam Edits:<br><br><a href='https://wa.me/6205706883' target='_blank' rel='noopener noreferrer'>💬 WhatsApp</a><br><br><a href='mailto:Priyatamkumar84@gmail.com'>📧 Email</a><br><br><a href='https://www.instagram.com/priyatam.cuts/' target='_blank' rel='noopener noreferrer'>📸 Instagram</a>",
       enquiry: "Let's plan your video project! 🎬<br><br>What type of video do you need? For example: Reel, YouTube Short, long video, cinematic or faceless video.",
       quantity: "How many videos do you need? Example: 1 Reel, 3 Shorts or 10 videos.",
       deadline: "When do you need the videos delivered? Example: 2 days, 1 week or a specific date.",
@@ -1247,7 +1247,7 @@ pricing: "<strong>हमारे एडिटिंग पैकेज ✨</str
       portfolio: "हमारी वेबसाइट के Portfolio सेक्शन में जाकर वीडियो सैंपल और एडिटिंग स्टाइल देखें। 🎥",
       process: "<strong>काम करने का तरीका</strong><br><br>1. वीडियो की जरूरत बताएं।<br>2. स्टाइल, फुटेज और बजट पर बात करें।<br>3. कीमत और समय तय करें।<br>4. एडिटिंग और प्रीव्यू मिलेगा।<br>5. तय रिवीजन के बाद फाइनल वीडियो। ✅",
       revisions: "Starter में 2 और Creator में 3 रिवीजन शामिल हैं। Pro के रिवीजन की शर्तें प्रोजेक्ट शुरू करने से पहले कन्फर्म करें।",
-      contact: "Priyatam Edits से संपर्क करें:<br><br><a href='https://wa.me/916205706883' target='_blank' rel='noopener noreferrer'>💬 WhatsApp</a><br><br><a href='mailto:Priyatamkumar84@gmail.com'>📧 Email</a><br><br><a href='https://www.instagram.com/priyatam.cuts/' target='_blank' rel='noopener noreferrer'>📸 Instagram</a>",
+      contact: "Priyatam Edits से संपर्क करें:<br><br><a href='https://wa.me/6205706883' target='_blank' rel='noopener noreferrer'>💬 WhatsApp</a><br><br><a href='mailto:Priyatamkumar84@gmail.com'>📧 Email</a><br><br><a href='https://www.instagram.com/priyatam.cuts/' target='_blank' rel='noopener noreferrer'>📸 Instagram</a>",
       enquiry: "चलिए आपका वीडियो प्रोजेक्ट शुरू करते हैं! 🎬<br><br>किस तरह का वीडियो एडिट करवाना है? जैसे Reel, YouTube Short, लंबा वीडियो या Cinematic वीडियो।",
       quantity: "कितने वीडियो एडिट करवाने हैं? जैसे 1 Reel, 3 Shorts या 10 वीडियो।",
       deadline: "वीडियो कब तक चाहिए? जैसे 2 दिन, 1 हफ्ता या कोई खास तारीख।",
@@ -1276,7 +1276,7 @@ pricing: "<strong>Our Editing Packages ✨</strong><br><br>Starter — Essential
       portfolio: "Website ke Portfolio section mein available samples aur editing styles explore karo. 🎥",
       process: "<strong>Project Process</strong><br><br>1. Video requirements batao.<br>2. Style, footage aur budget discuss karo.<br>3. Price aur deadline confirm karo.<br>4. Editing aur preview milega.<br>5. Agreed revisions ke baad final delivery. ✅",
       revisions: "Starter mein 2 aur Creator mein 3 revisions hain. Pro ke revision terms project start hone se pehle confirm kar lena.",
-      contact: "Priyatam Edits se connect karo:<br><br><a href='https://wa.me/916205706883' target='_blank' rel='noopener noreferrer'>💬 WhatsApp</a><br><br><a href='mailto:Priyatamkumar84@gmail.com'>📧 Email</a><br><br><a href='https://www.instagram.com/priyatam.cuts/' target='_blank' rel='noopener noreferrer'>📸 Instagram</a>",
+      contact: "Priyatam Edits se connect karo:<br><br><a href='https://wa.me/6205706883' target='_blank' rel='noopener noreferrer'>💬 WhatsApp</a><br><br><a href='mailto:Priyatamkumar84@gmail.com'>📧 Email</a><br><br><a href='https://www.instagram.com/priyatam.cuts/' target='_blank' rel='noopener noreferrer'>📸 Instagram</a>",
       enquiry: "Chalo tumhara video project plan karte hain! 🎬<br><br>Kis type ka video edit karwana hai? Reel, YouTube Short, long video, cinematic ya faceless video?",
       quantity: "Kitne videos chahiye? Example: 1 Reel, 3 Shorts ya 10 videos.",
       deadline: "Delivery kab tak chahiye? Example: 2 din, 1 week ya specific date.",
@@ -2902,7 +2902,7 @@ Thank you!`;
 
 
         const whatsappURL =
-            "https://wa.me/916205706883?text=" +
+            "https://wa.me/6205706883?text=" +
             encodeURIComponent(message);
 
 
