@@ -1,6 +1,9 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
 
 const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
+const SITE_URL = "https://priyatamedits.in";
+const DASHBOARD_URL = `${SITE_URL}/dashboard.html`;
+const LOGIN_URL = `${SITE_URL}/login.html`;
 const LOGIN_NOTIFICATION_INTENT_KEY = "priyatam:login-notification-intent";
 const config = window.PRIYATAM_SUPABASE_CONFIG;
 const authMessage = document.getElementById("auth-message");
@@ -21,6 +24,16 @@ function showMessage(message, state = "info") {
   authMessage.textContent = message;
   authMessage.dataset.state = state;
   authMessage.hidden = false;
+}
+
+function getLoginErrorMessage(error) {
+  if (error?.code === "invalid_credentials") {
+    return "The email or password doesn't match an account. Check your details or use Forgot password to reset your password.";
+  }
+  if (error?.code === "email_not_confirmed") {
+    return "Please confirm your email address using the link we sent before signing in.";
+  }
+  return error?.message || "Sign-in failed. Please try again.";
 }
 
 if (!config || config.url !== PROJECT_URL ||
@@ -162,11 +175,11 @@ if (forms.login) {
 
       setLoginNotificationIntent();
       showMessage("Signed in successfully. Opening your account…", "success");
-      window.location.replace("dashboard.html");
+      window.location.replace(DASHBOARD_URL);
     } catch (error) {
       passwordLoginPending = false;
       clearLoginNotificationIntent();
-      showMessage(error.message || "Sign-in failed. Please try again.", "error");
+      showMessage(getLoginErrorMessage(error), "error");
     } finally {
       setBusy(forms.login, false);
     }
@@ -186,14 +199,14 @@ if (forms.login) {
           data: {
             full_name: signupName.value.trim()
           },
-          emailRedirectTo: new URL("dashboard.html", window.location.href).href
+          emailRedirectTo: DASHBOARD_URL
         }
       });
       if (error) throw error;
 
       if (data.session) {
         showMessage("Your account is ready. Opening your dashboard…", "success");
-        window.location.replace("dashboard.html");
+        window.location.replace(DASHBOARD_URL);
       } else {
         showMessage(
           "Account created. Check your email to confirm your address, then sign in.",
@@ -217,7 +230,7 @@ if (forms.login) {
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(
         resetEmail.value.trim(),
-        { redirectTo: new URL("login.html", window.location.href).href }
+        { redirectTo: LOGIN_URL }
       );
       if (error) throw error;
       showMessage(
@@ -244,7 +257,7 @@ if (forms.login) {
       if (error) throw error;
 
       showMessage("Password updated. Opening your account…", "success");
-      window.setTimeout(() => window.location.replace("dashboard.html"), 900);
+      window.setTimeout(() => window.location.replace(DASHBOARD_URL), 900);
     } catch (error) {
       showMessage(error.message || "Could not update your password. Please try again.", "error");
     } finally {
@@ -267,7 +280,7 @@ if (forms.login) {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
-          redirectTo: new URL("dashboard.html", window.location.href).href
+          redirectTo: DASHBOARD_URL
         }
       });
       if (error) throw error;
@@ -297,7 +310,7 @@ if (forms.login) {
     if (session && !isRecoveryFlow &&
         (event === "INITIAL_SESSION" ||
           (event === "SIGNED_IN" && !passwordLoginPending))) {
-      window.location.replace("dashboard.html");
+      window.location.replace(DASHBOARD_URL);
     }
   });
 
@@ -310,7 +323,7 @@ if (forms.login) {
         showMessage(error.message || "Could not check your session.", "error");
         return;
       }
-      if (data.session) window.location.replace("dashboard.html");
+      if (data.session) window.location.replace(DASHBOARD_URL);
     }).catch((error) => {
       showMessage(error.message || "Could not check your session.", "error");
     });
@@ -339,7 +352,7 @@ if (dashboardLoading) {
     const user = sessionData.session && sessionData.session.user;
     if (!user) {
       clearLoginNotificationIntent();
-      window.location.replace("login.html");
+      window.location.replace(LOGIN_URL);
       return;
     }
 
@@ -429,11 +442,11 @@ if (dashboardLoading) {
       showDashboardError(error.message || "Sign-out failed. Please try again.");
       return;
     }
-    window.location.replace("login.html");
+    window.location.replace(LOGIN_URL);
   });
 
   supabase.auth.onAuthStateChange((event) => {
-    if (event === "SIGNED_OUT") window.location.replace("login.html");
+    if (event === "SIGNED_OUT") window.location.replace(LOGIN_URL);
   });
 
   loadProfile().catch((error) => {
