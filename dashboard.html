@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#050505">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Your Account | Priyatam Edits</title>
+  <link rel="icon" href="profile.png">
+  <link rel="stylesheet" href="auth.css">
+</head>
+<body class="auth-page dashboard-page">
+  <div class="auth-glow" aria-hidden="true"></div>
+  <div class="auth-shell">
+    <header class="auth-header">
+      <a class="auth-brand" href="index.html" aria-label="Priyatam Edits home">
+        <img src="profile.png" alt="" width="42" height="42">
+        <span>PRIYATAM<span class="brand-accent">.</span></span>
+      </a>
+      <div class="header-actions">
+        <a class="back-link" href="index.html">Visit website <span aria-hidden="true">↗</span></a>
+        <button class="signout-button" id="signout-button" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <main class="dashboard-main">
+      <section class="dashboard-card" aria-labelledby="dashboard-title">
+        <div class="auth-kicker"><span></span> YOUR ACCOUNT</div>
+        <div id="dashboard-loading" class="dashboard-state" role="status" aria-live="polite">
+          <span class="loading-spinner" aria-hidden="true"></span>
+          <p>Loading your profile…</p>
+        </div>
+
+        <div id="dashboard-error" class="auth-message error-message" role="alert" hidden></div>
+
+        <div id="profile-content" hidden>
+          <h1 id="dashboard-title">Welcome<span class="brand-accent">.</span></h1>
+          <p class="auth-intro">Your Priyatam Edits customer profile.</p>
+          <dl class="profile-list">
+            <div class="profile-row">
+              <dt>Full name</dt>
+              <dd id="profile-name">—</dd>
+            </div>
+            <div class="profile-row">
+              <dt>Email address</dt>
+              <dd id="profile-email">—</dd>
+            </div>
+            <div class="profile-row">
+              <dt>Account type</dt>
+              <dd id="profile-role">—</dd>
+            </div>
+            <div class="profile-row">
+              <dt>Member since</dt>
+              <dd id="profile-created">—</dd>
+            </div>
+          </dl>
+          <a class="secondary-button dashboard-return" href="index.html">Back to Priyatam Edits</a>
+        </div>
+      </section>
+      <p class="auth-caption">Your stories, in good hands.</p>
+    </main>
+  </div>
+
+  <script src="supabase-config.js"></script>
+  <script type="module" src="auth.js"></script>
+</body>
+</html>

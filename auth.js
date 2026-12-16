@@ -1,0 +1,442 @@
+import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
+const LOGIN_NOTIFICATION_INTENT_KEY = "priyatam:login-notification-intent";
+const config = window.PRIYATAM_SUPABASE_CONFIG;
+const authMessage = document.getElementById("auth-message");
+const authTabs = document.getElementById("auth-tabs");
+const authDivider = document.getElementById("auth-divider");
+const googleButton = document.getElementById("google-login");
+const authTitle = document.getElementById("auth-title");
+const authDescription = document.getElementById("auth-description");
+const forms = {
+  login: document.getElementById("login-form"),
+  signup: document.getElementById("signup-form"),
+  forgot: document.getElementById("forgot-form"),
+  recovery: document.getElementById("recovery-form")
+};
+
+function showMessage(message, state = "info") {
+  if (!authMessage) return;
+  authMessage.textContent = message;
+  authMessage.dataset.state = state;
+  authMessage.hidden = false;
+}
+
+if (!config || config.url !== PROJECT_URL ||
+    typeof config.publishableKey !== "string" ||
+    !config.publishableKey.startsWith("sb_publishable_")) {
+  const configError = authMessage || document.getElementById("dashboard-error");
+  if (authMessage) {
+    showMessage(
+      "Authentication is not configured. Add the project's publishable key to the local config or GitHub Actions variable.",
+      "error"
+    );
+  } else if (configError) {
+    configError.textContent =
+      "Authentication is not configured. Add the project's publishable key to the local config or GitHub Actions variable.";
+    configError.hidden = false;
+    document.getElementById("dashboard-loading").hidden = true;
+  }
+  document.querySelectorAll(".auth-form button, .google-button").forEach((button) => {
+    button.disabled = true;
+  });
+  throw new Error("Missing or invalid Priyatam Edits Supabase publishable-key configuration.");
+}
+
+const supabase = createClient(PROJECT_URL, config.publishableKey, {
+  auth: {
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+    persistSession: true
+  }
+});
+
+const loginEmail = document.getElementById("login-email");
+const signupEmail = document.getElementById("signup-email");
+const resetEmail = document.getElementById("reset-email");
+const signupName = document.getElementById("signup-name");
+const recoveryHash = new URLSearchParams(window.location.hash.slice(1));
+let isRecoveryFlow = recoveryHash.get("type") === "recovery";
+let passwordLoginPending = false;
+
+function setLoginNotificationIntent() {
+  try {
+    sessionStorage.setItem(LOGIN_NOTIFICATION_INTENT_KEY, "pending");
+    return true;
+  } catch {
+    console.error("Unable to save the login notification intent.");
+    return false;
+  }
+}
+
+function clearLoginNotificationIntent() {
+  try {
+    sessionStorage.removeItem(LOGIN_NOTIFICATION_INTENT_KEY);
+    return true;
+  } catch {
+    console.error("Unable to clear the login notification intent.");
+    return false;
+  }
+}
+
+function consumeLoginNotificationIntent() {
+  try {
+    if (sessionStorage.getItem(LOGIN_NOTIFICATION_INTENT_KEY) !== "pending") {
+      return false;
+    }
+    sessionStorage.removeItem(LOGIN_NOTIFICATION_INTENT_KEY);
+    return true;
+  } catch {
+    console.error("Unable to consume the login notification intent.");
+    return false;
+  }
+}
+
+function setBusy(form, busy, busyLabel = "Please wait…") {
+  const button = form.querySelector('button[type="submit"]');
+  if (!button) return;
+  button.disabled = busy;
+  form.setAttribute("aria-busy", String(busy));
+  button.querySelector("[data-submit-label]").textContent =
+    busy ? busyLabel : button.dataset.defaultLabel;
+}
+
+function setScreen(screen) {
+  Object.entries(forms).forEach(([name, form]) => {
+    form.hidden = name !== screen;
+  });
+
+  const isAccountScreen = screen === "login" || screen === "signup";
+  authTabs.hidden = !isAccountScreen;
+  authDivider.hidden = !isAccountScreen;
+  googleButton.hidden = !isAccountScreen;
+
+  document.querySelectorAll(".auth-tab").forEach((tab) => {
+    const active = tab.dataset.screen === screen;
+    tab.classList.toggle("is-active", active);
+    tab.setAttribute("aria-selected", String(active));
+  });
+
+  if (screen === "login") {
+    authTitle.innerHTML = 'Welcome back<span class="brand-accent">.</span>';
+    authDescription.textContent = "Sign in to continue to your Priyatam Edits account.";
+  } else if (screen === "signup") {
+    authTitle.innerHTML = 'Create your account<span class="brand-accent">.</span>';
+    authDescription.textContent = "Join Priyatam Edits to keep your customer profile in one place.";
+  } else if (screen === "forgot") {
+    authTitle.innerHTML = 'Reset your password<span class="brand-accent">.</span>';
+    authDescription.textContent = "We’ll email you a secure link to choose a new password.";
+  } else {
+    authTitle.innerHTML = 'Choose a new password<span class="brand-accent">.</span>';
+    authDescription.textContent = "Set a new password for your Priyatam Edits account.";
+  }
+
+  authMessage.hidden = true;
+}
+
+if (forms.login) {
+  document.querySelectorAll("[data-screen]").forEach((button) => {
+    button.addEventListener("click", () => setScreen(button.dataset.screen));
+  });
+
+  document.getElementById("forgot-link").addEventListener("click", () => {
+    resetEmail.value = loginEmail.value.trim();
+    setScreen("forgot");
+    resetEmail.focus();
+  });
+
+  forms.login.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!forms.login.reportValidity()) return;
+
+    setBusy(forms.login, true, "Signing in…");
+    passwordLoginPending = true;
+    clearLoginNotificationIntent();
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: loginEmail.value.trim(),
+        password: document.getElementById("login-password").value
+      });
+      if (error) throw error;
+
+      setLoginNotificationIntent();
+      showMessage("Signed in successfully. Opening your account…", "success");
+      window.location.replace("dashboard.html");
+    } catch (error) {
+      passwordLoginPending = false;
+      clearLoginNotificationIntent();
+      showMessage(error.message || "Sign-in failed. Please try again.", "error");
+    } finally {
+      setBusy(forms.login, false);
+    }
+  });
+
+  forms.signup.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!forms.signup.reportValidity()) return;
+
+    clearLoginNotificationIntent();
+    setBusy(forms.signup, true, "Creating account…");
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: signupEmail.value.trim(),
+        password: document.getElementById("signup-password").value,
+        options: {
+          data: {
+            full_name: signupName.value.trim()
+          },
+          emailRedirectTo: new URL("dashboard.html", window.location.href).href
+        }
+      });
+      if (error) throw error;
+
+      if (data.session) {
+        showMessage("Your account is ready. Opening your dashboard…", "success");
+        window.location.replace("dashboard.html");
+      } else {
+        showMessage(
+          "Account created. Check your email to confirm your address, then sign in.",
+          "success"
+        );
+        forms.signup.reset();
+      }
+    } catch (error) {
+      showMessage(error.message || "Account creation failed. Please try again.", "error");
+    } finally {
+      setBusy(forms.signup, false);
+    }
+  });
+
+  forms.forgot.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!forms.forgot.reportValidity()) return;
+
+    clearLoginNotificationIntent();
+    setBusy(forms.forgot, true, "Sending link…");
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        resetEmail.value.trim(),
+        { redirectTo: new URL("login.html", window.location.href).href }
+      );
+      if (error) throw error;
+      showMessage(
+        "If an account exists for that email, a password-reset link is on its way.",
+        "success"
+      );
+    } catch (error) {
+      showMessage(error.message || "Could not send the reset link. Please try again.", "error");
+    } finally {
+      setBusy(forms.forgot, false);
+    }
+  });
+
+  forms.recovery.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!forms.recovery.reportValidity()) return;
+
+    clearLoginNotificationIntent();
+    setBusy(forms.recovery, true, "Updating password…");
+    try {
+      const { error } = await supabase.auth.updateUser({
+        password: document.getElementById("new-password").value
+      });
+      if (error) throw error;
+
+      showMessage("Password updated. Opening your account…", "success");
+      window.setTimeout(() => window.location.replace("dashboard.html"), 900);
+    } catch (error) {
+      showMessage(error.message || "Could not update your password. Please try again.", "error");
+    } finally {
+      setBusy(forms.recovery, false);
+    }
+  });
+
+  googleButton.addEventListener("click", async () => {
+    googleButton.disabled = true;
+    googleButton.setAttribute("aria-busy", "true");
+    clearLoginNotificationIntent();
+    if (!setLoginNotificationIntent()) {
+      showMessage("Google sign-in could not be started. Please try again.", "error");
+      googleButton.disabled = false;
+      googleButton.removeAttribute("aria-busy");
+      return;
+    }
+
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: new URL("dashboard.html", window.location.href).href
+        }
+      });
+      if (error) throw error;
+    } catch (error) {
+      clearLoginNotificationIntent();
+      showMessage(error.message || "Google sign-in failed. Please try again.", "error");
+      googleButton.disabled = false;
+      googleButton.removeAttribute("aria-busy");
+    }
+  });
+
+  const authError = new URLSearchParams(window.location.hash.slice(1)).get("error_description");
+  if (authError) {
+    clearLoginNotificationIntent();
+    showMessage("This sign-in or password-reset link is invalid or expired. Please try again.", "error");
+    window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  }
+
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === "PASSWORD_RECOVERY") {
+      clearLoginNotificationIntent();
+      isRecoveryFlow = true;
+      setScreen("recovery");
+      return;
+    }
+
+    if (session && !isRecoveryFlow &&
+        (event === "INITIAL_SESSION" ||
+          (event === "SIGNED_IN" && !passwordLoginPending))) {
+      window.location.replace("dashboard.html");
+    }
+  });
+
+  if (isRecoveryFlow) {
+    clearLoginNotificationIntent();
+    setScreen("recovery");
+  } else {
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (error) {
+        showMessage(error.message || "Could not check your session.", "error");
+        return;
+      }
+      if (data.session) window.location.replace("dashboard.html");
+    }).catch((error) => {
+      showMessage(error.message || "Could not check your session.", "error");
+    });
+  }
+}
+
+const dashboardLoading = document.getElementById("dashboard-loading");
+if (dashboardLoading) {
+  const dashboardError = document.getElementById("dashboard-error");
+  const profileContent = document.getElementById("profile-content");
+  const signoutButton = document.getElementById("signout-button");
+
+  function showDashboardError(message) {
+    dashboardLoading.hidden = true;
+    dashboardError.textContent = message;
+    dashboardError.hidden = false;
+  }
+
+  async function loadProfile() {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) {
+      showDashboardError(sessionError.message || "Could not verify your session.");
+      return;
+    }
+
+    const user = sessionData.session && sessionData.session.user;
+    if (!user) {
+      clearLoginNotificationIntent();
+      window.location.replace("login.html");
+      return;
+    }
+
+    if (consumeLoginNotificationIntent()) {
+      void notifyLogin(user.id);
+    }
+
+    const { data: profile, error } = await supabase
+      .from("profiles")
+      .select("full_name, email, role, created_at")
+      .eq("id", user.id)
+      .single();
+
+    if (error) {
+      showDashboardError(
+        error.message || "Your profile could not be loaded. Please try again later."
+      );
+      return;
+    }
+
+    document.getElementById("profile-name").textContent =
+      profile.full_name || user.user_metadata?.full_name || "Not provided";
+    document.getElementById("profile-email").textContent =
+      profile.email || user.email || "Not provided";
+    document.getElementById("profile-role").textContent = profile.role;
+
+    const createdAt = new Date(profile.created_at);
+    document.getElementById("profile-created").textContent =
+      Number.isNaN(createdAt.getTime())
+        ? "Not available"
+        : createdAt.toLocaleDateString(undefined, {
+            year: "numeric",
+            month: "long",
+            day: "numeric"
+          });
+
+    dashboardLoading.hidden = true;
+    profileContent.hidden = false;
+  }
+
+  async function notifyLogin(sessionUserId) {
+    let user;
+    try {
+      const { data, error } = await supabase.auth.getUser();
+      if (error) {
+        console.error("Could not verify the session for login notification.", {
+          status: error.status
+        });
+        return;
+      }
+      user = data.user;
+    } catch (error) {
+      console.error("Could not verify the session for login notification.", {
+        status: error?.status
+      });
+      return;
+    }
+
+    if (!user || user.id !== sessionUserId) {
+      console.error("The verified session did not match the login session.");
+      return;
+    }
+
+    try {
+      const { error } = await supabase.functions.invoke("login-notification", {
+        body: { event: "login" }
+      });
+      if (error) {
+        console.error("Login notification delivery failed.", {
+          status: error.status
+        });
+      }
+    } catch (error) {
+      console.error("Login notification delivery failed.", {
+        status: error?.status
+      });
+    }
+  }
+
+  signoutButton.addEventListener("click", async () => {
+    signoutButton.disabled = true;
+    signoutButton.textContent = "Signing out…";
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      signoutButton.disabled = false;
+      signoutButton.textContent = "Sign out";
+      showDashboardError(error.message || "Sign-out failed. Please try again.");
+      return;
+    }
+    window.location.replace("login.html");
+  });
+
+  supabase.auth.onAuthStateChange((event) => {
+    if (event === "SIGNED_OUT") window.location.replace("login.html");
+  });
+
+  loadProfile().catch((error) => {
+    showDashboardError(error.message || "Your profile could not be loaded.");
+  });
+}
