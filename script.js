@@ -149,152 +149,24 @@ if (menuBtn && mobileMenu) {
 ========================================================= */
 
 const portfolioData = {
-
     client: {
-
         label: "CLIENT PROJECTS",
-
         title: "Edits built for real brands.",
-
-        description:
-            "Promotional reels, social media content and high-retention edits created for clients.",
-
-        videos: [
-           {
-    title: "Luxury Living – Home Theatre & Custom Interiors",
-    type: "Client Project",
-    createdFor: "Luxury Home Interiors",
-    description:
-        "Premium home theatre installations, elegant living spaces, customized sofa beds and luxury furniture showcased through cinematic visuals, smooth transitions and refined color grading.",
-    file: "Home theater .mp4"
-},
-
-            {
-                title: "Sunraaj – Construction Promotional Reel",
-                type: "Client Project",
-                createdFor: "Sunraaj",
-                description:
-                    "Construction-focused promotional reel with clean cuts, strong pacing and engaging visuals.",
-                file: "videoclient1.mp4"
-            },
-
-            {
-                title: "Crown Gym – Fitness Promotional Reel 💪🔥",
-                type: "Client Project",
-                createdFor: "Crown Gym",
-                description:
-                    "High-energy fitness promotional edit designed for social media engagement.",
-                file: "videosclient2.mp4"
-            },
-
-            {
-                title: "Brosin Finance – Financial Services Promotional Reel 💼📈",
-                type: "Client Project",
-                createdFor: "Brosin Finance",
-                description:
-                    "Professional finance promotional reel with clean visuals, captions and modern pacing.",
-                file: "videosclient3.mp4"
-            },
-
-            {
-                title: "Fitness Reel",
-                type: "Client Project",
-                createdFor: "Fitness Brand",
-                description:
-                    "Dynamic fitness-focused reel with energetic editing and social-first pacing.",
-                file: "videosclient4.mp4"
-            },
-
-            {
-                title: "Vinay Kumar – Goal Investment Promotional Reel 📈💼",
-                type: "Client Project",
-                createdFor: "Vinay Kumar",
-                description:
-                    "Investment-focused promotional video designed to communicate the message clearly and professionally.",
-                file: "videosclient5.mp4"
-            }
-
-        ]
-
+        description: "Promotional reels, social media content and high-retention edits created for clients.",
+        videos: []
     },
-
-
     agency: {
-
         label: "AGENCY WORK",
-
         title: "Social content made to stand out.",
-
-        description:
-            "Creative campaigns, advertisements and social media edits developed for agency projects.",
-
-        videos: [
-
-            {
-                title: "DigiHandler – Social Media Agency Promotional Reel 🚀📱",
-                type: "Agency Work",
-                createdFor: "DigiHandler",
-                description:
-                    "Fast-paced agency promotional reel designed to showcase social media services.",
-                file: "videosagency1.mp4"
-            },
-
-            {
-                title: "DigiHandler – Social Media Creative Reel 🚀",
-                type: "Agency Work",
-                createdFor: "DigiHandler",
-                description:
-                    "Creative social media reel featuring modern transitions, motion and engaging pacing.",
-                file: "videosagency2.mp4"
-            },
-
-            {
-                title: "Advertisement",
-                type: "Agency Work",
-                createdFor: "DigiHandler",
-                description:
-                    "Advertisement edit focused on visual storytelling, attention and conversion.",
-                file: "videosagency3.mp4"
-            }
-
-        ]
-
+        description: "Creative campaigns, advertisements and social media edits developed for agency projects.",
+        videos: []
     },
-
-
     ai: {
-
         label: "AI CHARACTER · FACELESS REELS",
-
         title: "AI content built for attention.",
-
-        description:
-            "AI character reels, faceless storytelling, captions, sound design and retention-focused editing.",
-
-        videos: [
-
-            {
-                title: "AI Model – Skincare Product Promotional Reel ✨🧴",
-                type: "AI / Faceless",
-                createdFor: "AI Character Project",
-                description:
-                    "AI-powered skincare promotional reel combining product storytelling and cinematic visuals.",
-                file: "videosai1.mp4"
-            },
-
-            {
-                title: "AI Model – Skincare Product Promotional Reel ✨🧴",
-                type: "AI / Faceless",
-                createdFor: "AI Character Project",
-                description:
-                    "AI model promotional edit created for skincare content and social media attention.",
-                file: "videosai2.mp4"
-            }
-
-        ]
-
+        description: "AI character reels, faceless storytelling, captions, sound design and retention-focused editing.",
+        videos: []
     }
-
 };
 
 
@@ -361,7 +233,7 @@ function createPortfolioCard(video) {
         >
 
             <source
-                src="${escapeHTML(video.file)}"
+                src="${escapeHTML(video.signedUrl)}"
                 type="video/mp4"
             >
 
@@ -391,9 +263,9 @@ function createPortfolioCard(video) {
 
             <a
                 class="drive-open"
-                href="${escapeHTML(video.file)}"
+                href="${escapeHTML(video.signedUrl)}"
                 target="_blank"
-                rel="noopener"
+                rel="noopener noreferrer"
             >
                 Open Full Video ↗
             </a>
@@ -412,8 +284,27 @@ function createPortfolioCard(video) {
 ========================================================= */
 
 let currentCategory = "client";
+let portfolioAuthorized = false;
 
-function renderPortfolio(category = "client") {
+window.showLockedPortfolio = function (message = "Sign in to explore exclusive editing videos.") {
+    portfolioAuthorized = false;
+    Object.values(portfolioData).forEach(category => {
+        category.videos = [];
+    });
+    renderPortfolio(currentCategory, message);
+};
+
+window.showAuthorizedPortfolio = function (videosByCategory) {
+    Object.keys(portfolioData).forEach(category => {
+        portfolioData[category].videos = Array.isArray(videosByCategory[category])
+            ? videosByCategory[category]
+            : [];
+    });
+    portfolioAuthorized = true;
+    renderPortfolio(currentCategory);
+};
+
+function renderPortfolio(category = "client", lockedMessage = "Sign in to explore exclusive editing videos.") {
 
     if (!slider) return;
 
@@ -452,13 +343,29 @@ function renderPortfolio(category = "client") {
     slider.innerHTML = "";
 
 
+    if (!portfolioAuthorized) {
+        slider.innerHTML = `
+            <article class="portfolio-locked-card" role="status">
+                <span class="portfolio-lock-icon" aria-hidden="true">🔒</span>
+                <h3>LOGIN TO SEE MY EDITING</h3>
+                <p>${escapeHTML(lockedMessage)}</p>
+                <a class="portfolio-login-button" href="login.html">LOGIN NOW</a>
+            </article>
+        `;
+        slider.scrollLeft = 0;
+        updatePortfolioButtons();
+        return;
+    }
+
+    if (!data.videos.length) {
+        slider.innerHTML = '<div class="portfolio-empty-state">No videos are available in this category yet.</div>';
+        slider.scrollLeft = 0;
+        updatePortfolioButtons();
+        return;
+    }
+
     data.videos.forEach(video => {
-
-        const card =
-            createPortfolioCard(video);
-
-        slider.appendChild(card);
-
+        slider.appendChild(createPortfolioCard(video));
     });
 
 

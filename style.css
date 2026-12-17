@@ -1025,6 +1025,58 @@
             margin-top: 30px;
         }
 
+        .portfolio-locked-card,
+        .portfolio-empty-state {
+            box-sizing: border-box;
+            flex: 0 0 100%;
+            min-height: 430px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 16px;
+            padding: 36px 22px;
+            border: 1px solid rgba(212, 175, 55, .28);
+            border-radius: 18px;
+            background: radial-gradient(ellipse at center, #171717 0%, #080808 72%);
+            color: #fff;
+            text-align: center;
+        }
+
+        .portfolio-lock-icon {
+            color: var(--yellow);
+            font-size: 42px;
+        }
+
+        .portfolio-locked-card h3 {
+            margin: 0;
+            color: #fff;
+            font-size: clamp(22px, 4vw, 36px);
+            letter-spacing: .04em;
+        }
+
+        .portfolio-locked-card p,
+        .portfolio-empty-state {
+            color: #aaa;
+            font-size: 14px;
+            line-height: 1.7;
+        }
+
+        .portfolio-login-button {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 48px;
+            padding: 0 28px;
+            border-radius: 999px;
+            background: var(--yellow);
+            color: #080808;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: .08em;
+            text-decoration: none;
+        }
+
         .drive-frame {
             width: 100%;
             height: 100%;
@@ -1982,6 +2034,135 @@
         .cta-buttons {
 
             justify-content: center;
+        }
+
+        .editing-login-cta {
+            position: relative;
+            isolation: isolate;
+            display: grid;
+            width: 100%;
+            min-height: 410px;
+            place-items: center;
+            margin-top: 100px;
+            padding: 54px 5%;
+            overflow: hidden;
+            border-top: 1px solid rgba(212, 175, 55, .28);
+            border-bottom: 1px solid rgba(212, 175, 55, .28);
+            text-align: center;
+            background:
+                radial-gradient(ellipse at 50% 48%, rgba(212, 175, 55, .16), transparent 58%),
+                linear-gradient(110deg, #050505, #11100b 50%, #050505);
+        }
+
+        .editing-login-cta__inner {
+            width: min(100%, 1180px);
+            margin: 0 auto;
+            padding: 10px 0;
+        }
+
+        .editing-login-cta h2 {
+            margin: 0;
+            color: #f5f2ea;
+            font: 800 clamp(40px, 6.4vw, 82px) / 1.02 Georgia, serif;
+            letter-spacing: -.04em;
+        }
+
+        .editing-login-cta__section-heading {
+            margin: 18px 0 0;
+            color: #c9c2ad;
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: .24em;
+            text-transform: uppercase;
+        }
+
+        .editing-login-cta__lock-preview {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 14px;
+            margin-top: 16px;
+        }
+
+        .editing-login-cta__lock-icon {
+            flex: 0 0 auto;
+            width: 38px;
+            height: 38px;
+            color: #e4c34e;
+            filter: drop-shadow(0 0 12px rgba(212, 175, 55, .28));
+        }
+
+        .editing-login-cta__main-text {
+            margin: 0;
+            color: #e4c34e;
+            font-size: clamp(21px, 3.2vw, 36px);
+            font-weight: 800;
+            letter-spacing: .1em;
+        }
+
+        .editing-login-cta__description {
+            max-width: 620px;
+            margin: 14px auto 30px;
+            color: #aaa69b;
+            font-size: clamp(15px, 2vw, 19px);
+            line-height: 1.7;
+        }
+
+        .editing-login-cta__button {
+            display: inline-flex;
+            min-width: 230px;
+            min-height: 64px;
+            align-items: center;
+            justify-content: center;
+            padding: 0 34px;
+            border: 1px solid #f5dc82;
+            border-radius: 8px;
+            background: linear-gradient(135deg, #f5dc82, #d0a832);
+            color: #111;
+            font-size: 15px;
+            font-weight: 800;
+            letter-spacing: .12em;
+            text-align: center;
+            text-decoration: none;
+            box-shadow: 0 10px 32px rgba(212, 175, 55, .2);
+            transition: transform 180ms ease, box-shadow 180ms ease, background 180ms ease;
+        }
+
+        .editing-login-cta__button:hover,
+        .editing-login-cta__button:focus-visible {
+            transform: translateY(-3px);
+            background: linear-gradient(135deg, #ffeaa0, #dfb943);
+            box-shadow: 0 15px 38px rgba(212, 175, 55, .3);
+        }
+
+        @media (max-width: 640px) {
+            .editing-login-cta {
+                min-height: 360px;
+                margin-top: 96px;
+                padding: 42px 20px;
+            }
+
+            .editing-login-cta h2 {
+                font-size: clamp(32px, 9vw, 52px);
+                letter-spacing: -.035em;
+            }
+
+            .editing-login-cta__main-text {
+                font-size: clamp(18px, 5vw, 25px);
+                letter-spacing: .07em;
+            }
+
+            .editing-login-cta__lock-preview {
+                flex-direction: column;
+                gap: 8px;
+            }
+
+            .editing-login-cta__button {
+                width: min(100%, 420px);
+                min-height: 60px;
+                padding: 0 18px;
+                font-size: 13px;
+            }
         }
 
 

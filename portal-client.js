@@ -15,6 +15,8 @@ import {
 const loading = document.getElementById("dashboard-loading");
 const errorBox = document.getElementById("dashboard-error");
 const profileContent = document.getElementById("profile-content");
+const privateVideoMimeTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
+let editingVideosLoading = false;
 const state = {
   client: null,
   user: null,
@@ -91,7 +93,117 @@ function renderNotifications() {
     </article>`).join("");
 }
 
+function clearEditingVideoSources() {
+  document.querySelectorAll("#client-editing-videos-grid video").forEach((video) => {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+  });
+}
+
+function getDeliverableStorageLocation(item) {
+  if (typeof item.storage_path !== "string") return null;
+  const segments = item.storage_path.split("/");
+  const projectIds = new Set(state.projects.map((project) => project.id));
+  if (
+    segments.length < 3
+    || segments.some((segment) => !segment || segment === "." || segment === "..")
+    || segments[0] !== state.user.id
+    || !projectIds.has(segments[1])
+  ) return null;
+
+  return {
+    directory: segments.slice(0, -1).join("/"),
+    fileName: segments[segments.length - 1]
+  };
+}
+
+function renderEditingVideos(videos) {
+  const grid = document.getElementById("client-editing-videos-grid");
+  if (!videos.length) {
+    grid.innerHTML = emptyState("No verified editing videos have been shared yet.");
+    return;
+  }
+
+  grid.innerHTML = videos.map((video) => `
+    <article class="client-editing-video-card">
+      ${video.signedUrl
+        ? `<video controls playsinline preload="metadata" src="${escapeHTML(video.signedUrl)}" aria-label="${escapeHTML(video.fileName)}"></video>`
+        : '<div class="client-editing-video-unavailable">Video temporarily unavailable</div>'}
+      <div class="client-editing-video-details">
+        <h3>${escapeHTML(video.fileName)}</h3>
+        <p>${escapeHTML(video.projectTitle)}</p>
+        <small>Shared ${escapeHTML(formatDate(video.createdAt))}</small>
+      </div>
+    </article>`).join("");
+}
+
+async function loadClientEditingVideos() {
+  if (!state.user || !state.client || editingVideosLoading) return;
+
+  editingVideosLoading = true;
+  const refreshButton = document.getElementById("client-editing-videos-refresh");
+  const feedback = document.getElementById("client-editing-videos-feedback");
+  const grid = document.getElementById("client-editing-videos-grid");
+  refreshButton.disabled = true;
+  clearEditingVideoSources();
+  grid.innerHTML = emptyState("Loading your private videos…");
+  setFeedback(feedback, "");
+
+  try {
+    const projectIds = state.projects.map((project) => project.id);
+    if (!projectIds.length) {
+      renderEditingVideos([]);
+      return;
+    }
+
+    const { data: deliverables, error: deliverablesError } = await state.client
+      .from("project_deliverables")
+      .select("id, project_id, file_name, storage_path, created_at")
+      .in("project_id", projectIds)
+      .order("created_at", { ascending: false });
+    if (deliverablesError) throw deliverablesError;
+
+    const projectsById = new Map(state.projects.map((project) => [project.id, project]));
+    const videos = await Promise.all((deliverables || []).map(async (item) => {
+      const location = getDeliverableStorageLocation(item);
+      if (!location) return null;
+
+      const { data: objects, error: listError } = await state.client.storage
+        .from("client-deliverables")
+        .list(location.directory, { search: location.fileName, limit: 100 });
+      if (listError) throw listError;
+
+      const storageObject = (objects || []).find((object) => object.name === location.fileName);
+      const mimeType = storageObject?.metadata?.mimetype;
+      if (!privateVideoMimeTypes.has(mimeType)) return null;
+
+      const { data: signed, error: signedUrlError } = await state.client.storage
+        .from("client-deliverables")
+        .createSignedUrl(item.storage_path, 120);
+      if (signedUrlError) {
+        console.error("Could not create a private video link.", { code: signedUrlError.code });
+      }
+
+      return {
+        fileName: item.file_name,
+        projectTitle: projectsById.get(item.project_id)?.title || "Client project",
+        createdAt: item.created_at,
+        signedUrl: signedUrlError ? null : signed?.signedUrl || null
+      };
+    }));
+
+    renderEditingVideos(videos.filter(Boolean));
+  } finally {
+    editingVideosLoading = false;
+    refreshButton.disabled = false;
+  }
+}
+
 function switchView(viewName) {
+  if (viewName === "editing-videos" && (profileContent.hidden || !state.user)) return;
+  if (viewName !== "editing-videos") clearEditingVideoSources();
+
   document.querySelectorAll(".portal-view").forEach((view) => {
     const active = view.id === `client-view-${viewName}`;
     view.hidden = !active;
@@ -111,6 +223,18 @@ function switchView(viewName) {
         "error"
       );
       console.error("Could not update client notification state.", { code: error?.code });
+    });
+  }
+  if (viewName === "editing-videos") {
+    void loadClientEditingVideos().catch((error) => {
+      setFeedback(
+        document.getElementById("client-editing-videos-feedback"),
+        "Your private videos could not be loaded. Please refresh and try again.",
+        "error"
+      );
+      document.getElementById("client-editing-videos-grid").innerHTML =
+        emptyState("Private videos could not be loaded.");
+      console.error("Could not load client editing videos.", { code: error?.code });
     });
   }
 }
@@ -372,6 +496,18 @@ function bindForms() {
 function bindNavigation() {
   document.querySelectorAll("[data-client-view]").forEach((button) => {
     button.addEventListener("click", () => switchView(button.dataset.clientView));
+  });
+  document.getElementById("client-editing-videos-refresh").addEventListener("click", () => {
+    void loadClientEditingVideos().catch((error) => {
+      setFeedback(
+        document.getElementById("client-editing-videos-feedback"),
+        "Your private videos could not be loaded. Please refresh and try again.",
+        "error"
+      );
+      document.getElementById("client-editing-videos-grid").innerHTML =
+        emptyState("Private videos could not be loaded.");
+      console.error("Could not refresh client editing videos.", { code: error?.code });
+    });
   });
   document.addEventListener("click", (event) => {
     const projectButton = event.target.closest(".project-open-button");

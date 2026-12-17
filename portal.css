@@ -821,6 +821,58 @@ select {
   gap: 14px;
 }
 
+.client-editing-video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.client-editing-video-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--portal-border);
+  border-radius: 12px;
+  background: linear-gradient(150deg, #171717, #101010);
+}
+
+.client-editing-video-card video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000;
+  object-fit: contain;
+}
+
+.client-editing-video-unavailable {
+  display: grid;
+  min-height: 140px;
+  place-items: center;
+  padding: 16px;
+  color: var(--portal-muted);
+  background: #000;
+  font-size: 12px;
+}
+
+.client-editing-video-details {
+  padding: 15px;
+}
+
+.client-editing-video-details h3 {
+  margin: 0 0 6px;
+  font-family: Manrope, sans-serif;
+  font-size: 14px;
+}
+
+.client-editing-video-details p,
+.client-editing-video-details small {
+  color: var(--portal-muted);
+  font-size: 11px;
+}
+
+.client-editing-video-details p {
+  margin: 0 0 7px;
+}
+
 .project-card {
   min-width: 0;
   padding: 19px;

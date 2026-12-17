@@ -22,6 +22,7 @@ const state = {
   requests: [],
   revisions: [],
   portfolio: [],
+  portfolioSchemaPending: false,
   notifications: [],
   currentView: "overview",
   messageProjectId: null
@@ -56,6 +57,7 @@ const allowedFileTypes = new Set([
   "video/quicktime",
   "video/webm"
 ]);
+const allowedPortfolioVideoTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
 
 function showNotice(message, stateName = "success") {
   const notice = document.getElementById("admin-notice");
@@ -213,12 +215,22 @@ function renderRevisions() {
 }
 
 function renderPortfolio() {
+  const warning = document.getElementById("portfolio-schema-warning");
+  const addButton = document.getElementById("portfolio-add-button");
+  warning.hidden = !state.portfolioSchemaPending;
+  addButton.disabled = state.portfolioSchemaPending;
+  if (state.portfolioSchemaPending) {
+    document.getElementById("portfolio-table").innerHTML =
+      noRows("Private portfolio migration is pending.", 6);
+    return;
+  }
+
   const rows = state.portfolio.filter((item) =>
     matchesSearch(item.title, item.description, item.category)
   );
   document.getElementById("portfolio-table").innerHTML = rows.length
-    ? rows.map((item) => `<tr><td><strong>${escapeHTML(item.title)}</strong><small class="table-subtext">${escapeHTML(item.description || "")}</small></td><td>${escapeHTML(humanize(item.category))}</td><td>${item.published ? '<span class="status-badge status-completed">Published</span>' : '<span class="status-badge">Draft</span>'}</td><td>${Number(item.display_order) || 0}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-portfolio" data-id="${escapeHTML(item.id)}">Edit</button><button class="text-button danger-text" type="button" data-action="delete-portfolio" data-id="${escapeHTML(item.id)}">Delete</button></td></tr>`).join("")
-    : noRows("No portfolio items match this search.", 5);
+    ? rows.map((item) => `<tr><td><strong>${escapeHTML(item.title)}</strong><small class="table-subtext">${escapeHTML(item.description || "")}</small></td><td>${escapeHTML(humanize(item.category))}</td><td>${item.storage_path ? '<span class="status-badge status-completed">Private video ready</span>' : '<span class="status-badge">Upload needed</span>'}</td><td>${item.published ? '<span class="status-badge status-completed">Available to customers</span>' : '<span class="status-badge">Unpublished</span>'}</td><td>${Number(item.display_order) || 0}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-portfolio" data-id="${escapeHTML(item.id)}">Edit</button>${item.published ? `<button class="text-button danger-text" type="button" data-action="archive-portfolio" data-id="${escapeHTML(item.id)}">Unpublish</button>` : ""}</td></tr>`).join("")
+    : noRows("No portfolio items match this search.", 6);
 }
 
 function renderNotifications() {
@@ -306,10 +318,6 @@ async function loadData() {
       .select("id, project_id, requested_by, details, status, response, created_at, updated_at")
       .order("created_at", { ascending: false })
       .limit(250),
-    state.client.from("portfolio_items")
-      .select("id, title, category, description, media_url, thumbnail_url, published, display_order, created_at, updated_at")
-      .order("display_order", { ascending: true })
-      .order("created_at", { ascending: false }),
     state.client.from("notifications")
       .select("id, title, body, project_id, read_at, created_at")
       .eq("recipient_id", state.user.id)
@@ -323,8 +331,20 @@ async function loadData() {
   state.projects = results[1].data || [];
   state.requests = results[2].data || [];
   state.revisions = results[3].data || [];
-  state.portfolio = results[4].data || [];
-  state.notifications = results[5].data || [];
+  state.notifications = results[4].data || [];
+
+  const portfolioResult = await state.client.from("portfolio_items")
+    .select("id, title, category, description, created_for, storage_path, published, display_order, created_at, updated_at")
+    .order("display_order", { ascending: true })
+    .order("created_at", { ascending: false });
+  if (portfolioResult.error && ["42703", "PGRST204"].includes(portfolioResult.error.code)) {
+    state.portfolio = [];
+    state.portfolioSchemaPending = true;
+  } else {
+    if (portfolioResult.error) throw portfolioResult.error;
+    state.portfolio = portfolioResult.data || [];
+    state.portfolioSchemaPending = false;
+  }
   renderAll();
 }
 
@@ -373,11 +393,14 @@ function openPortfolioDialog(item = null) {
   form.elements.namedItem("id").value = item?.id || "";
   form.elements.namedItem("title").value = item?.title || "";
   form.elements.namedItem("category").value = item?.category || "client";
+  form.elements.namedItem("created_for").value = item?.created_for || "";
   form.elements.namedItem("description").value = item?.description || "";
-  form.elements.namedItem("media_url").value = item?.media_url || "";
-  form.elements.namedItem("thumbnail_url").value = item?.thumbnail_url || "";
   form.elements.namedItem("display_order").value = String(item?.display_order ?? 0);
   form.elements.namedItem("published").checked = Boolean(item?.published);
+  form.elements.namedItem("video_file").required = !item?.storage_path;
+  document.getElementById("portfolio-media-status").textContent = item?.storage_path
+    ? "A private video is already stored. Select a replacement only if needed."
+    : "Choose an MP4, MOV or WebM file up to 1 GB. Videos are stored privately.";
   document.getElementById("portfolio-dialog-title").textContent = item ? "Edit selected work" : "Add selected work";
   setFeedback(document.getElementById("portfolio-form-feedback"), "");
   showDialog(document.getElementById("portfolio-dialog"));
@@ -639,65 +662,86 @@ async function deleteDeliverable(button) {
   if (project) await loadDeliverables(project);
 }
 
-function validateHttpsUrl(value, required, extension = "") {
-  if (!value && !required) return null;
-  try {
-    const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
-      return null;
-    }
-    if (extension && !url.pathname.toLowerCase().endsWith(extension)) return null;
-    return url.href;
-  } catch {
-    return null;
-  }
-}
-
 async function savePortfolioItem(event) {
   event.preventDefault();
   const form = event.currentTarget;
   const feedback = document.getElementById("portfolio-form-feedback");
   const submit = form.querySelector('button[type="submit"]');
   const fields = new FormData(form);
-  const mediaUrl = validateHttpsUrl(String(fields.get("media_url") || ""), true, ".mp4");
-  const thumbnailInput = String(fields.get("thumbnail_url") || "").trim();
-  const thumbnailUrl = thumbnailInput ? validateHttpsUrl(thumbnailInput, false) : null;
-  if (!mediaUrl || (thumbnailInput && !thumbnailUrl)) {
-    setFeedback(feedback, "Use public HTTPS URLs without query strings; the video must be an MP4.", "error");
+  const id = String(fields.get("id") || "");
+  const existing = state.portfolio.find((item) => item.id === id);
+  const file = form.elements.namedItem("video_file").files?.[0] || null;
+  if (!file && !existing?.storage_path) {
+    setFeedback(feedback, "Choose a video before saving this portfolio item.", "error");
     return;
   }
-  const id = String(fields.get("id") || "");
+  if (file && (!allowedPortfolioVideoTypes.has(file.type) || file.size > 1073741824)) {
+    setFeedback(feedback, "Choose an MP4, MOV or WebM video smaller than 1 GB.", "error");
+    return;
+  }
+
+  const published = fields.get("published") === "on";
+  let storagePath = existing?.storage_path || null;
   const item = {
     title: String(fields.get("title") || "").trim(),
     category: String(fields.get("category") || "client"),
     description: String(fields.get("description") || "").trim(),
-    media_url: mediaUrl,
-    thumbnail_url: thumbnailUrl,
-    published: fields.get("published") === "on",
+    created_for: String(fields.get("created_for") || "").trim(),
+    published,
     display_order: Number(fields.get("display_order")) || 0
   };
-  submit.disabled = true;
-  setFeedback(feedback, "Saving portfolio item…");
-  const query = id
-    ? state.client.from("portfolio_items").update(item).eq("id", id)
-    : state.client.from("portfolio_items").insert({ ...item, created_by: state.user.id });
-  const { error } = await query;
-  submit.disabled = false;
-  if (error) {
-    setFeedback(feedback, "Portfolio item could not be saved. Please try again.", "error");
-    console.error("Could not save portfolio item.", { code: error.code });
+  if (published && !file && !storagePath) {
+    setFeedback(feedback, "Upload a private video before publishing this item.", "error");
     return;
   }
-  closeDialog(document.getElementById("portfolio-dialog"));
-  showNotice(id ? "Portfolio item updated." : "Portfolio item added.");
-  await loadData();
+
+  submit.disabled = true;
+  let uploadedPath = null;
+  try {
+    if (file) {
+      setFeedback(feedback, "Uploading video to private storage…");
+      const cleanName = file.name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^\.+/, "").slice(0, 120) || "portfolio-video";
+      storagePath = `portfolio/${crypto.randomUUID()}/${cleanName}`;
+      const { error: uploadError } = await state.client.storage
+        .from("portfolio-media")
+        .upload(storagePath, file, { upsert: false, contentType: file.type });
+      if (uploadError) {
+        setFeedback(feedback, "The private video upload failed. Check file size/type and try again.", "error");
+        console.error("Could not upload a private portfolio video.", { code: uploadError.code });
+        return;
+      }
+      uploadedPath = storagePath;
+    }
+
+    setFeedback(feedback, "Saving portfolio details…");
+    const itemWithPath = { ...item, storage_path: storagePath };
+    const query = id
+      ? state.client.from("portfolio_items").update(itemWithPath).eq("id", id)
+      : state.client.from("portfolio_items").insert({ ...itemWithPath, created_by: state.user.id });
+    const { error } = await query;
+    if (error) {
+      setFeedback(feedback, uploadedPath
+        ? "Video uploaded privately, but its details were not saved. The file was retained; review the item before retrying."
+        : "Portfolio details could not be saved. Please try again.", "error");
+      console.error("Could not save portfolio metadata.", { code: error.code });
+      return;
+    }
+
+    closeDialog(document.getElementById("portfolio-dialog"));
+    showNotice(id ? "Portfolio item updated." : "Portfolio item added.");
+    await loadData();
+  } finally {
+    submit.disabled = false;
+  }
 }
 
-async function deletePortfolioItem(id) {
-  if (!window.confirm("Delete this portfolio item?")) return;
-  const { error } = await state.client.from("portfolio_items").delete().eq("id", id);
+async function archivePortfolioItem(id) {
+  if (!window.confirm("Unpublish this item? Its metadata and private video will be retained.")) return;
+  const { error } = await state.client.from("portfolio_items")
+    .update({ published: false })
+    .eq("id", id);
   if (error) throw error;
-  showNotice("Portfolio item deleted.");
+  showNotice("Portfolio item unpublished; its video and metadata were retained.");
   await loadData();
 }
 
@@ -1180,7 +1224,7 @@ function bindActions() {
       "review-revision": () => openRevisionDialog(id),
       "select-message-project": () => loadAdminMessages(id),
       "edit-portfolio": () => openPortfolioDialog(state.portfolio.find((item) => item.id === id)),
-      "delete-portfolio": () => deletePortfolioItem(id),
+      "archive-portfolio": () => archivePortfolioItem(id),
       "read-notification": () => markNotificationRead(id),
       "delete-deliverable": () => deleteDeliverable(button)
     };

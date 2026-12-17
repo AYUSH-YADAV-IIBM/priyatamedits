@@ -42,6 +42,9 @@ jobs:
               .git|.git/*|.github|.github/*|.vscode|.vscode/*|supabase|supabase/*|_site|_site/*|.gitignore|supabase-config.js)
                 continue
                 ;;
+              *.mp4|*.MP4|*.mov|*.MOV|*.webm|*.WEBM|*.m4v|*.M4V)
+                continue
+                ;;
               *.sql|.env|.env.*|*/.env|*/.env.*|*.env|*.env.*|.npmrc|*/.npmrc|.netrc|*/.netrc|id_rsa*|*/id_rsa*|id_ed25519*|*/id_ed25519*)
                 continue
                 ;;
@@ -75,6 +78,10 @@ jobs:
               exit 1
             fi
           done
+          if find _site -type f \( -iname '*.mp4' -o -iname '*.mov' -o -iname '*.webm' -o -iname '*.m4v' \) -print -quit | grep -q .; then
+            echo "::error::Private video media must not be included in the public Pages artifact."
+            exit 1
+          fi
 
           required_dashboard_markers=(
             '<title>Client Portal | Priyatam Edits</title>'

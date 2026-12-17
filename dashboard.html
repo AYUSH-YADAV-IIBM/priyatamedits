@@ -35,6 +35,9 @@
         <button class="nav-item" type="button" data-client-view="projects">
           <span aria-hidden="true">▣</span> My projects
         </button>
+        <button class="nav-item" type="button" data-client-view="editing-videos">
+          <span aria-hidden="true">▶</span> My Editing Videos
+        </button>
         <button class="nav-item" type="button" data-client-view="requests">
           <span aria-hidden="true">＋</span> Service requests
         </button>
@@ -105,6 +108,16 @@
         <section class="portal-view" id="client-view-projects" aria-labelledby="projects-title" hidden>
           <div class="section-heading"><div><p class="eyebrow">PROJECT TRACKER</p><h2 id="projects-title">My projects</h2></div></div>
           <div class="project-grid" id="client-all-projects"></div>
+        </section>
+
+        <section class="portal-view" id="client-view-editing-videos" aria-labelledby="editing-videos-title" hidden>
+          <div class="section-heading">
+            <div><p class="eyebrow">PRIVATE CLIENT WORK</p><h2 id="editing-videos-title">My Editing Videos</h2></div>
+            <button class="button button-quiet" id="client-editing-videos-refresh" type="button">Refresh videos</button>
+          </div>
+          <p class="section-note">Only videos with verified private-storage metadata appear here. Other deliverables remain available in My projects.</p>
+          <div class="form-feedback" id="client-editing-videos-feedback" role="status" aria-live="polite"></div>
+          <div class="client-editing-video-grid" id="client-editing-videos-grid"></div>
         </section>
 
         <section class="portal-view" id="client-view-requests" aria-labelledby="requests-title" hidden>
