@@ -3,65 +3,176 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#050505">
+  <meta name="theme-color" content="#080808">
   <meta name="robots" content="noindex, nofollow">
-  <title>Your Account | Priyatam Edits</title>
+  <title>Client Portal | Priyatam Edits</title>
   <link rel="icon" href="profile.png">
-  <link rel="stylesheet" href="auth.css">
+  <link rel="stylesheet" href="portal.css">
 </head>
-<body class="auth-page dashboard-page">
-  <div class="auth-glow" aria-hidden="true"></div>
-  <div class="auth-shell">
-    <header class="auth-header">
-      <a class="auth-brand" href="index.html" aria-label="Priyatam Edits home">
-        <img src="profile.png" alt="" width="42" height="42">
-        <span>PRIYATAM<span class="brand-accent">.</span></span>
+<body class="portal-page client-portal">
+  <a class="skip-link" href="#client-main">Skip to portal content</a>
+  <div class="portal-shell">
+    <header class="portal-mobile-header">
+      <a class="portal-brand" href="index.html">
+        <img src="profile.png" alt="" width="38" height="38">
+        <span>PRIYATAM<span class="brand-dot">.</span></span>
       </a>
-      <div class="header-actions">
-        <a class="back-link" href="index.html">Visit website <span aria-hidden="true">↗</span></a>
-        <button class="signout-button" id="signout-button" type="button">Sign out</button>
-      </div>
+      <button class="mobile-nav-toggle" type="button" aria-expanded="false" aria-controls="client-nav">
+        <span class="sr-only">Toggle navigation</span>
+        <span aria-hidden="true">☰</span>
+      </button>
     </header>
 
-    <main class="dashboard-main">
-      <section class="dashboard-card" aria-labelledby="dashboard-title">
-        <div class="auth-kicker"><span></span> YOUR ACCOUNT</div>
-        <div id="dashboard-loading" class="dashboard-state" role="status" aria-live="polite">
-          <span class="loading-spinner" aria-hidden="true"></span>
-          <p>Loading your profile…</p>
-        </div>
+    <aside class="portal-sidebar" id="client-nav" aria-label="Client navigation">
+      <a class="portal-brand sidebar-brand" href="index.html">
+        <img src="profile.png" alt="" width="42" height="42">
+        <span>PRIYATAM<span class="brand-dot">.</span><small>CLIENT PORTAL</small></span>
+      </a>
+      <nav class="portal-nav">
+        <button class="nav-item is-active" type="button" data-client-view="overview" aria-current="page">
+          <span aria-hidden="true">◈</span> Overview
+        </button>
+        <button class="nav-item" type="button" data-client-view="projects">
+          <span aria-hidden="true">▣</span> My projects
+        </button>
+        <button class="nav-item" type="button" data-client-view="requests">
+          <span aria-hidden="true">＋</span> Service requests
+        </button>
+        <button class="nav-item" type="button" data-client-view="messages">
+          <span aria-hidden="true">✉</span> Messages
+        </button>
+        <button class="nav-item" type="button" data-client-view="notifications">
+          <span aria-hidden="true">◉</span> Notifications
+          <span class="nav-count" id="client-unread-count" hidden>0</span>
+        </button>
+      </nav>
+      <div class="sidebar-bottom">
+        <a class="nav-item nav-link" href="index.html"><span aria-hidden="true">↗</span> Visit website</a>
+        <button class="nav-item signout-button" id="signout-button" type="button">
+          <span aria-hidden="true">⇥</span> Sign out
+        </button>
+        <p class="sidebar-caption">Your stories, in good hands.</p>
+      </div>
+    </aside>
 
-        <div id="dashboard-error" class="auth-message error-message" role="alert" hidden></div>
+    <main class="portal-main" id="client-main">
+      <div id="dashboard-loading" class="portal-loading" role="status" aria-live="polite">
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <span>Securing your client portal…</span>
+      </div>
+      <div id="dashboard-error" class="portal-alert portal-alert-error" role="alert" hidden></div>
 
-        <div id="profile-content" hidden>
-          <h1 id="dashboard-title">Welcome<span class="brand-accent">.</span></h1>
-          <p class="auth-intro">Your Priyatam Edits customer profile.</p>
-          <dl class="profile-list">
-            <div class="profile-row">
-              <dt>Full name</dt>
-              <dd id="profile-name">—</dd>
+      <div id="profile-content" hidden>
+        <header class="portal-topbar">
+          <div>
+            <p class="eyebrow">CLIENT SPACE</p>
+            <h1 id="client-greeting">Welcome back<span class="brand-dot">.</span></h1>
+          </div>
+          <div class="account-chip">
+            <span class="avatar-mark" aria-hidden="true" id="client-avatar">P</span>
+            <span><strong id="profile-name">Client</strong><small id="profile-email"></small></span>
+          </div>
+        </header>
+
+        <section class="portal-view is-visible" id="client-view-overview" aria-labelledby="overview-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">YOUR WORKSPACE</p>
+              <h2 id="overview-title">A clear view of your projects</h2>
             </div>
-            <div class="profile-row">
-              <dt>Email address</dt>
-              <dd id="profile-email">—</dd>
+            <button class="button button-primary" type="button" data-client-view="requests">Start a request <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="metric-grid client-metrics">
+            <article class="metric-card"><span>Active projects</span><strong id="client-active-count">—</strong><small>Currently in progress</small></article>
+            <article class="metric-card"><span>Completed</span><strong id="client-completed-count">—</strong><small>Delivered projects</small></article>
+            <article class="metric-card"><span>Open requests</span><strong id="client-request-count">—</strong><small>Awaiting an update</small></article>
+          </div>
+          <div class="content-panel">
+            <div class="panel-heading"><div><p class="eyebrow">RECENT WORK</p><h3>Your projects</h3></div><button class="text-button" type="button" data-client-view="projects">View all <span aria-hidden="true">→</span></button></div>
+            <div class="project-grid" id="client-recent-projects"></div>
+          </div>
+          <div class="content-panel profile-panel">
+            <div class="panel-heading"><div><p class="eyebrow">ACCOUNT</p><h3>Your profile</h3></div></div>
+            <dl class="profile-details">
+              <div><dt>Full name</dt><dd id="profile-full-name">—</dd></div>
+              <div><dt>Email address</dt><dd id="profile-email-copy">—</dd></div>
+              <div><dt>Account type</dt><dd id="profile-role">—</dd></div>
+              <div><dt>Member since</dt><dd id="profile-created">—</dd></div>
+            </dl>
+          </div>
+        </section>
+
+        <section class="portal-view" id="client-view-projects" aria-labelledby="projects-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">PROJECT TRACKER</p><h2 id="projects-title">My projects</h2></div></div>
+          <div class="project-grid" id="client-all-projects"></div>
+        </section>
+
+        <section class="portal-view" id="client-view-requests" aria-labelledby="requests-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">NEXT CHAPTER</p><h2 id="requests-title">Service requests</h2></div></div>
+          <div class="split-layout">
+            <form class="content-panel portal-form" id="service-request-form">
+              <div class="panel-heading"><div><p class="eyebrow">TELL US ABOUT IT</p><h3>Start a new request</h3></div></div>
+              <label for="request-service">Service</label>
+              <select id="request-service" name="service_type" required>
+                <option value="">Choose a service</option>
+                <option>Short-form video editing</option>
+                <option>YouTube video editing</option>
+                <option>Brand or promotional video</option>
+                <option>Other editing request</option>
+              </select>
+              <label for="request-brief">Project brief</label>
+              <textarea id="request-brief" name="brief" rows="5" maxlength="4000" required placeholder="Share your goals, format, references, and any important details."></textarea>
+              <p class="form-note">This submits a request only; no payment is collected here.</p>
+              <button class="button button-primary" type="submit">Send request <span aria-hidden="true">↗</span></button>
+              <div class="form-feedback" id="request-feedback" role="status" aria-live="polite"></div>
+            </form>
+            <div class="content-panel">
+              <div class="panel-heading"><div><p class="eyebrow">REQUEST HISTORY</p><h3>Recent requests</h3></div></div>
+              <div class="stack-list" id="client-requests-list"></div>
             </div>
-            <div class="profile-row">
-              <dt>Account type</dt>
-              <dd id="profile-role">—</dd>
-            </div>
-            <div class="profile-row">
-              <dt>Member since</dt>
-              <dd id="profile-created">—</dd>
-            </div>
-          </dl>
-          <a class="secondary-button dashboard-return" href="index.html">Back to Priyatam Edits</a>
-        </div>
-      </section>
-      <p class="auth-caption">Your stories, in good hands.</p>
+          </div>
+        </section>
+
+        <section class="portal-view" id="client-view-messages" aria-labelledby="messages-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">PROJECT CONVERSATIONS</p><h2 id="messages-title">Messages</h2></div></div>
+          <div class="content-panel message-panel">
+            <label for="client-message-project">Choose a project</label>
+            <select id="client-message-project"><option value="">Select a project</option></select>
+            <div class="message-list" id="client-message-list" aria-live="polite"></div>
+            <form class="message-compose" id="client-message-form">
+              <label class="sr-only" for="client-message-body">Write a message</label>
+              <textarea id="client-message-body" rows="3" maxlength="4000" required placeholder="Write a message about this project…"></textarea>
+              <button class="button button-primary" type="submit">Send</button>
+            </form>
+            <div class="form-feedback" id="message-feedback" role="status" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section class="portal-view" id="client-view-notifications" aria-labelledby="notifications-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">UPDATES</p><h2 id="notifications-title">Notifications</h2></div></div>
+          <div class="form-feedback" id="client-notification-feedback" role="status" aria-live="polite"></div>
+          <div class="content-panel"><div class="stack-list" id="client-notifications-list"></div></div>
+        </section>
+
+        <dialog class="portal-dialog" id="project-detail-dialog" aria-labelledby="project-detail-title">
+          <button class="dialog-close" type="button" data-close-dialog aria-label="Close project details">×</button>
+          <p class="eyebrow">PROJECT DETAILS</p>
+          <h2 id="project-detail-title"></h2>
+          <div id="project-detail-content"></div>
+          <form class="portal-form compact-form" id="revision-request-form">
+            <input id="revision-project-id" type="hidden">
+            <label for="revision-details">Request a revision</label>
+            <textarea id="revision-details" maxlength="4000" rows="3" required placeholder="Describe the change you need."></textarea>
+            <button class="button button-primary" type="submit">Submit revision</button>
+            <div class="form-feedback" id="revision-feedback" role="status" aria-live="polite"></div>
+          </form>
+        </dialog>
+      </div>
     </main>
   </div>
 
   <script src="supabase-config.js"></script>
   <script type="module" src="auth.js"></script>
+  <script type="module" src="portal-client.js"></script>
 </body>
 </html>

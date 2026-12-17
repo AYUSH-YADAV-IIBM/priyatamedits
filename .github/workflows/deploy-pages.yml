@@ -29,7 +29,9 @@ jobs:
         env:
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          if [ -z "$SUPABASE_PUBLISHABLE_KEY" ] || [[ "$SUPABASE_PUBLISHABLE_KEY" != sb_publishable_* ]]; then
+          set -euo pipefail
+
+          if [[ -z "$SUPABASE_PUBLISHABLE_KEY" || "$SUPABASE_PUBLISHABLE_KEY" != sb_publishable_* ]]; then
             echo "::error::Set the SUPABASE_PUBLISHABLE_KEY repository variable to the project's sb_publishable_ key."
             exit 1
           fi
@@ -37,11 +39,58 @@ jobs:
           mkdir -p _site
           while IFS= read -r -d '' path; do
             case "$path" in
-              .github/*|.vscode/*|.gitignore|supabase-config.js|_site/*) continue ;;
+              .git|.git/*|.github|.github/*|.vscode|.vscode/*|supabase|supabase/*|_site|_site/*|.gitignore|supabase-config.js)
+                continue
+                ;;
+              *.sql|.env|.env.*|*/.env|*/.env.*|*.env|*.env.*|.npmrc|*/.npmrc|.netrc|*/.netrc|id_rsa*|*/id_rsa*|id_ed25519*|*/id_ed25519*)
+                continue
+                ;;
+              *.pem|*.key|*.p12|*.pfx|*.crt|*.jks|*.keystore|*.secret|*.secrets|*.secret.*|*.secrets.*|secrets|secrets.*|*/secrets|*/secrets.*|*/secrets/*|*_secrets.*|credentials|credentials.*|*/credentials|*/credentials.*|*/credentials/*)
+                continue
+                ;;
             esac
             mkdir -p "_site/$(dirname "$path")"
             cp "$path" "_site/$path"
-          done < <(git ls-files -z)
+          done < <(git ls-files --cached --others --exclude-standard -z)
+
+          required_public_files=(
+            admin.html
+            dashboard.html
+            index.html
+            login.html
+            CNAME
+            auth.css
+            auth.js
+            script.js
+            style.css
+            portfolio-live.js
+            portal-admin.js
+            portal-client.js
+            portal-core.js
+            portal.css
+          )
+          for path in "${required_public_files[@]}"; do
+            if [[ ! -s "_site/$path" ]]; then
+              echo "::error::Required public website file is missing: $path"
+              exit 1
+            fi
+          done
+
+          required_dashboard_markers=(
+            '<title>Client Portal | Priyatam Edits</title>'
+            'id="client-view-overview"'
+            'id="client-view-projects"'
+            'id="client-view-requests"'
+            'id="client-view-messages"'
+            'id="client-view-notifications"'
+            'src="portal-client.js"'
+          )
+          for marker in "${required_dashboard_markers[@]}"; do
+            if ! grep -Fq "$marker" _site/dashboard.html; then
+              echo "::error::dashboard.html is missing the expected client portal markup: $marker"
+              exit 1
+            fi
+          done
 
           node <<'NODE'
           const fs = require("node:fs");

@@ -64,6 +64,7 @@ const supabase = createClient(PROJECT_URL, config.publishableKey, {
     persistSession: true
   }
 });
+window.PRIYATAM_SUPABASE_CLIENT = supabase;
 
 const loginEmail = document.getElementById("login-email");
 const signupEmail = document.getElementById("signup-email");
@@ -391,6 +392,7 @@ if (dashboardLoading) {
 
     dashboardLoading.hidden = true;
     profileContent.hidden = false;
+    return { user, profile };
   }
 
   async function notifyLogin(sessionUserId) {
@@ -449,7 +451,10 @@ if (dashboardLoading) {
     if (event === "SIGNED_OUT") window.location.replace(LOGIN_URL);
   });
 
-  loadProfile().catch((error) => {
+  window.PRIYATAM_DASHBOARD_READY = loadProfile().catch((error) => {
     showDashboardError(error.message || "Your profile could not be loaded.");
+    return null;
+  }).finally(() => {
+    window.dispatchEvent(new Event("priyatam:dashboard-ready"));
   });
 }

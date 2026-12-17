@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080808">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin Portal | Priyatam Edits</title>
+  <link rel="icon" href="profile.png">
+  <link rel="stylesheet" href="portal.css">
+</head>
+<body class="portal-page admin-portal">
+  <a class="skip-link" href="#admin-main">Skip to portal content</a>
+  <div class="portal-shell">
+    <header class="portal-mobile-header">
+      <a class="portal-brand" href="index.html">
+        <img src="profile.png" alt="" width="38" height="38">
+        <span>PRIYATAM<span class="brand-dot">.</span></span>
+      </a>
+      <button class="mobile-nav-toggle" type="button" aria-expanded="false" aria-controls="admin-nav">
+        <span class="sr-only">Toggle navigation</span>
+        <span aria-hidden="true">☰</span>
+      </button>
+    </header>
+
+    <aside class="portal-sidebar" id="admin-nav" aria-label="Admin navigation">
+      <a class="portal-brand sidebar-brand" href="index.html">
+        <img src="profile.png" alt="" width="42" height="42">
+        <span>PRIYATAM<span class="brand-dot">.</span><small>STUDIO ADMIN</small></span>
+      </a>
+      <nav class="portal-nav">
+        <button class="nav-item is-active" type="button" data-admin-view="overview" aria-current="page"><span aria-hidden="true">◈</span> Overview</button>
+        <button class="nav-item" type="button" data-admin-view="clients"><span aria-hidden="true">♙</span> Clients</button>
+        <button class="nav-item" type="button" data-admin-view="projects"><span aria-hidden="true">▣</span> Projects</button>
+        <button class="nav-item" type="button" data-admin-view="requests"><span aria-hidden="true">＋</span> Service requests</button>
+        <button class="nav-item" type="button" data-admin-view="revisions"><span aria-hidden="true">↻</span> Revisions & messages</button>
+        <button class="nav-item" type="button" data-admin-view="portfolio"><span aria-hidden="true">▧</span> Portfolio</button>
+        <button class="nav-item" type="button" data-admin-view="notifications"><span aria-hidden="true">◉</span> Notifications <span class="nav-count" id="admin-unread-count" hidden>0</span></button>
+        <button class="nav-item" type="button" data-admin-view="broadcasts"><span aria-hidden="true">✦</span> Broadcast notifications</button>
+        <button class="nav-item" type="button" data-admin-view="settings"><span aria-hidden="true">⚙</span> Account settings</button>
+      </nav>
+      <div class="sidebar-bottom">
+        <a class="nav-item nav-link" href="index.html"><span aria-hidden="true">↗</span> Visit website</a>
+        <button class="nav-item signout-button" id="admin-signout" type="button"><span aria-hidden="true">⇥</span> Sign out</button>
+        <p class="sidebar-caption">Craft with intention.</p>
+      </div>
+    </aside>
+
+    <main class="portal-main" id="admin-main">
+      <div class="portal-loading" id="admin-loading" role="status" aria-live="polite">
+        <span class="loading-spinner" aria-hidden="true"></span>
+        <span>Verifying administrator access…</span>
+      </div>
+      <div class="portal-alert portal-alert-error" id="admin-error" role="alert" hidden></div>
+      <div class="portal-alert portal-alert-success" id="admin-notice" role="status" aria-live="polite" hidden></div>
+
+      <div id="admin-app" hidden>
+        <header class="portal-topbar">
+          <div><p class="eyebrow">PRIYATAM EDITS / ADMIN</p><h1 id="admin-page-title">Studio overview<span class="brand-dot">.</span></h1></div>
+          <div class="topbar-actions">
+            <label class="sr-only" for="admin-search">Search portal data</label>
+            <input id="admin-search" class="search-input" type="search" placeholder="Search clients, projects…">
+            <div class="account-chip"><span class="avatar-mark" id="admin-avatar" aria-hidden="true">P</span><span><strong id="admin-name">Administrator</strong><small id="admin-email"></small></span></div>
+          </div>
+        </header>
+
+        <section class="portal-view is-visible" id="admin-view-overview" aria-labelledby="admin-overview-title">
+          <div class="section-heading"><div><p class="eyebrow">THE BIG PICTURE</p><h2 id="admin-overview-title">Your studio, at a glance</h2></div><button class="button button-primary" type="button" data-open-project>Create project <span aria-hidden="true">＋</span></button></div>
+          <div class="metric-grid">
+            <article class="metric-card"><span>Clients</span><strong id="metric-clients">—</strong><small>Customer accounts</small></article>
+            <article class="metric-card"><span>Active projects</span><strong id="metric-active">—</strong><small>In progress or review</small></article>
+            <article class="metric-card"><span>Completed</span><strong id="metric-completed">—</strong><small>Projects delivered</small></article>
+            <article class="metric-card"><span>Pending requests</span><strong id="metric-requests">—</strong><small>Needs your attention</small></article>
+          </div>
+          <div class="content-panel chart-panel"><div class="panel-heading"><div><p class="eyebrow">PRODUCTION PULSE</p><h3>Project status mix</h3></div></div><div id="project-status-chart" class="status-chart" role="img" aria-label="Project count by status"></div></div>
+          <div class="overview-grid">
+            <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">CURRENT WORK</p><h3>Recent projects</h3></div><button class="text-button" type="button" data-admin-view="projects">All projects →</button></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Due</th></tr></thead><tbody id="overview-projects"></tbody></table></div></div>
+            <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">INBOX</p><h3>Latest requests</h3></div><button class="text-button" type="button" data-admin-view="requests">All requests →</button></div><div class="stack-list" id="overview-requests"></div></div>
+          </div>
+        </section>
+
+        <section class="portal-view" id="admin-view-clients" aria-labelledby="clients-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">PEOPLE FIRST</p><h2 id="clients-title">Client directory</h2></div></div>
+          <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Client</th><th>Email</th><th>Member since</th><th>Projects</th><th>Open requests</th><th></th></tr></thead><tbody id="clients-table"></tbody></table></div></div>
+        </section>
+
+        <section class="portal-view" id="admin-view-projects" aria-labelledby="projects-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">PRODUCTION BOARD</p><h2 id="projects-title">Projects</h2></div><button class="button button-primary" type="button" data-open-project>Create project <span aria-hidden="true">＋</span></button></div>
+          <div class="filter-row"><label for="project-status-filter">Status</label><select id="project-status-filter"><option value="">All statuses</option><option value="planned">Planned</option><option value="in_progress">In progress</option><option value="review">In review</option><option value="completed">Completed</option><option value="on_hold">On hold</option></select></div>
+          <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Progress</th><th>Deadline</th><th></th></tr></thead><tbody id="projects-table"></tbody></table></div></div>
+        </section>
+
+        <section class="portal-view" id="admin-view-requests" aria-labelledby="requests-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">NEW OPPORTUNITIES</p><h2 id="requests-title">Service requests</h2></div></div>
+          <div class="filter-row"><label for="request-status-filter">Status</label><select id="request-status-filter"><option value="">All statuses</option><option value="pending">Pending</option><option value="accepted">Accepted</option><option value="declined">Declined</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></div>
+          <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Request</th><th>Client</th><th>Submitted</th><th>Status</th><th>Update status</th></tr></thead><tbody id="requests-table"></tbody></table></div></div>
+        </section>
+
+        <section class="portal-view" id="admin-view-revisions" aria-labelledby="revisions-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">DETAILS MATTER</p><h2 id="revisions-title">Revisions & messages</h2></div></div>
+          <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">CLIENT FEEDBACK</p><h3>Revision requests</h3></div><label class="inline-filter" for="revision-status-filter">Status <select id="revision-status-filter"><option value="">All</option><option value="pending">Pending</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="declined">Declined</option></select></label></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Client</th><th>Request</th><th>Status</th><th></th></tr></thead><tbody id="revisions-table"></tbody></table></div></div>
+          <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">CONVERSATIONS</p><h3>Project messages</h3></div></div><div class="message-admin-layout"><div class="stack-list message-project-list" id="admin-message-projects"></div><div class="admin-message-thread"><div class="message-list" id="admin-message-list" aria-live="polite"><div class="empty-state">Choose a project to view its conversation.</div></div><form class="message-compose" id="admin-message-form"><label class="sr-only" for="admin-message-body">Write a reply</label><textarea id="admin-message-body" rows="3" maxlength="4000" required placeholder="Write a reply…"></textarea><button class="button button-primary" type="submit">Send reply</button></form></div></div></div>
+        </section>
+
+        <section class="portal-view" id="admin-view-portfolio" aria-labelledby="portfolio-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">SELECTED WORK</p><h2 id="portfolio-title">Portfolio content</h2></div><button class="button button-primary" type="button" data-open-portfolio>Add work <span aria-hidden="true">＋</span></button></div>
+          <p class="section-note">Published items appear in the public portfolio when the portal migration is applied and live content is available.</p>
+          <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Work</th><th>Category</th><th>Visibility</th><th>Order</th><th></th></tr></thead><tbody id="portfolio-table"></tbody></table></div></div>
+        </section>
+
+        <section class="portal-view" id="admin-view-notifications" aria-labelledby="admin-notifications-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">STUDIO UPDATES</p><h2 id="admin-notifications-title">Notifications</h2></div></div>
+          <div class="content-panel"><div class="stack-list" id="admin-notifications-list"></div></div>
+        </section>
+
+        <section class="portal-view" id="admin-view-broadcasts" aria-labelledby="broadcasts-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">CLIENT COMMUNICATION</p><h2 id="broadcasts-title">Broadcast notifications</h2></div></div>
+          <div class="content-panel">
+            <div class="panel-heading"><div><p class="eyebrow">NOTIFY WITH CARE</p><h3>Compose an update</h3></div></div>
+            <p class="section-note">The in-portal notification is saved for each selected customer. Email is sent only to customers with a verified email address.</p>
+            <form class="portal-form" id="broadcast-form">
+              <label for="broadcast-audience">Recipients</label>
+              <select id="broadcast-audience" name="audience_type" required>
+                <option value="all_customers">All registered customers</option>
+                <option value="customer">One selected customer</option>
+                <option value="project">A project's client</option>
+              </select>
+              <div id="broadcast-customer-wrap" hidden>
+                <label for="broadcast-customer">Customer</label>
+                <select id="broadcast-customer" name="customer_id" disabled></select>
+              </div>
+              <div id="broadcast-project-wrap" hidden>
+                <label for="broadcast-project">Project</label>
+                <select id="broadcast-project" name="project_id" disabled></select>
+              </div>
+              <label for="broadcast-title">Title</label>
+              <input id="broadcast-title" name="title" type="text" maxlength="160" required>
+              <label for="broadcast-message">Message</label>
+              <textarea id="broadcast-message" name="message" rows="5" maxlength="1000" required></textarea>
+              <p class="form-note">A recipient count is checked again on the server when you confirm. Reusing the same confirmation cannot create duplicate notification rows.</p>
+              <div class="dialog-actions"><button class="button button-primary" id="broadcast-review-button" type="submit">Review recipients</button><button class="button button-quiet" id="broadcast-resume-button" type="button" hidden>Review pending broadcast</button></div>
+              <div class="form-feedback" id="broadcast-feedback" role="status" aria-live="polite"></div>
+            </form>
+          </div>
+        </section>
+
+        <section class="portal-view" id="admin-view-settings" aria-labelledby="settings-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">SECURE ACCESS</p><h2 id="settings-title">Account settings</h2></div></div>
+          <div class="content-panel settings-card"><div class="panel-heading"><div><p class="eyebrow">SIGNED-IN ADMINISTRATOR</p><h3>Verified account</h3></div><span class="role-badge">Admin</span></div><dl class="profile-details"><div><dt>Name</dt><dd id="settings-name">—</dd></div><div><dt>Email</dt><dd id="settings-email">—</dd></div><div><dt>Database role</dt><dd id="settings-role">—</dd></div><div><dt>Member since</dt><dd id="settings-created">—</dd></div></dl><p class="form-note">Administrator access is verified from your Supabase profile and enforced by database policies. Role changes are not available in this portal.</p></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <dialog class="portal-dialog" id="project-dialog" aria-labelledby="project-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close project form">×</button>
+    <p class="eyebrow">PROJECT MANAGEMENT</p><h2 id="project-dialog-title">Create project</h2>
+    <form class="portal-form" id="project-form">
+      <input type="hidden" name="id">
+      <label for="project-client">Assign client</label><select id="project-client" name="client_id" required></select>
+      <label for="project-title">Project name</label><input id="project-title" name="title" type="text" maxlength="160" required>
+      <label for="project-description">Brief</label><textarea id="project-description" name="description" rows="4" maxlength="10000"></textarea>
+      <div class="form-row"><div><label for="project-status">Status</label><select id="project-status" name="status"><option value="planned">Planned</option><option value="in_progress">In progress</option><option value="review">In review</option><option value="completed">Completed</option><option value="on_hold">On hold</option></select></div><div><label for="project-progress">Progress (%)</label><input id="project-progress" name="progress" type="number" min="0" max="100" value="0" required></div></div>
+      <label for="project-deadline">Deadline</label><input id="project-deadline" name="due_date" type="date">
+      <div class="dialog-actions"><button class="button button-quiet" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save project</button></div>
+      <div class="form-feedback" id="project-form-feedback" role="status" aria-live="polite"></div>
+    </form>
+  </dialog>
+
+  <dialog class="portal-dialog" id="deliverable-dialog" aria-labelledby="deliverable-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close deliverables">×</button>
+    <p class="eyebrow">SECURE CLIENT FILES</p><h2 id="deliverable-dialog-title">Project deliverables</h2>
+    <form class="portal-form" id="deliverable-form">
+      <input id="deliverable-project-id" type="hidden">
+      <label for="deliverable-file">Choose a file</label>
+      <input id="deliverable-file" type="file" accept=".pdf,.zip,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm" required>
+      <p class="form-note">Private files are limited to 1 GB. Only the assigned client and verified admins can access them.</p>
+      <button class="button button-primary" type="submit">Upload deliverable</button>
+      <div class="form-feedback" id="deliverable-feedback" role="status" aria-live="polite"></div>
+    </form>
+    <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">SHARED FILES</p><h3>Current deliverables</h3></div></div><div class="stack-list" id="deliverables-list"></div></div>
+  </dialog>
+
+  <dialog class="portal-dialog" id="client-profile-dialog" aria-labelledby="client-profile-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close client profile">×</button>
+    <p class="eyebrow">CLIENT ACCOUNT</p><h2 id="client-profile-title">Client profile</h2>
+    <dl class="profile-details"><div><dt>Full name</dt><dd id="client-profile-name">—</dd></div><div><dt>Email</dt><dd id="client-profile-email">—</dd></div><div><dt>Role</dt><dd id="client-profile-role">—</dd></div><div><dt>Member since</dt><dd id="client-profile-created">—</dd></div></dl>
+    <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">ASSIGNED WORK</p><h3>Projects</h3></div></div><div class="stack-list" id="client-profile-projects"></div></div>
+  </dialog>
+
+  <dialog class="portal-dialog" id="revision-dialog" aria-labelledby="revision-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close revision review">×</button>
+    <p class="eyebrow">CLIENT FEEDBACK</p><h2 id="revision-dialog-title">Review revision</h2>
+    <div id="revision-detail"></div>
+    <form class="portal-form" id="revision-review-form">
+      <input type="hidden" name="id">
+      <label for="revision-review-status">Status</label><select id="revision-review-status" name="status"><option value="pending">Pending</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="declined">Declined</option></select>
+      <label for="revision-response">Response to client</label><textarea id="revision-response" name="response" rows="4" maxlength="4000"></textarea>
+      <div class="dialog-actions"><button class="button button-quiet" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save update</button></div>
+      <div class="form-feedback" id="revision-form-feedback" role="status" aria-live="polite"></div>
+    </form>
+  </dialog>
+
+  <dialog class="portal-dialog" id="portfolio-dialog" aria-labelledby="portfolio-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close portfolio form">×</button>
+    <p class="eyebrow">PUBLIC PORTFOLIO</p><h2 id="portfolio-dialog-title">Add selected work</h2>
+    <form class="portal-form" id="portfolio-form">
+      <input type="hidden" name="id">
+      <label for="portfolio-title-input">Title</label><input id="portfolio-title-input" name="title" type="text" maxlength="160" required>
+      <label for="portfolio-category">Category</label><select id="portfolio-category" name="category"><option value="client">Client project</option><option value="agency">Agency work</option><option value="ai">AI / faceless</option></select>
+      <label for="portfolio-description">Description</label><textarea id="portfolio-description" name="description" rows="3" maxlength="2000"></textarea>
+      <label for="portfolio-media-url">Public HTTPS MP4 URL</label><input id="portfolio-media-url" name="media_url" type="url" required placeholder="https://…/video.mp4">
+      <label for="portfolio-thumbnail-url">Public thumbnail URL (optional)</label><input id="portfolio-thumbnail-url" name="thumbnail_url" type="url" placeholder="https://…">
+      <div class="form-row"><div><label for="portfolio-order">Display order</label><input id="portfolio-order" name="display_order" type="number" min="0" max="100000" value="0"></div><label class="checkbox-label"><input id="portfolio-published" name="published" type="checkbox"> Publish on website</label></div>
+      <p class="form-note">Use direct, public HTTPS links without query strings. The video must be an MP4. Never enter private or signed URLs.</p>
+      <div class="dialog-actions"><button class="button button-quiet" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save work</button></div>
+      <div class="form-feedback" id="portfolio-form-feedback" role="status" aria-live="polite"></div>
+    </form>
+  </dialog>
+
+  <dialog class="portal-dialog" id="broadcast-confirm-dialog" aria-labelledby="broadcast-confirm-title" aria-describedby="broadcast-confirm-description broadcast-confirm-message">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close broadcast confirmation">×</button>
+    <p class="eyebrow">CONFIRM RECIPIENTS</p>
+    <h2 id="broadcast-confirm-title">Send this update?</h2>
+    <p id="broadcast-confirm-description">Review the audience and notification details before sending.</p>
+    <dl class="profile-details">
+      <div><dt>Audience</dt><dd id="broadcast-confirm-audience">—</dd></div>
+      <div><dt>Customers</dt><dd id="broadcast-confirm-count">—</dd></div>
+      <div><dt>Title</dt><dd id="broadcast-confirm-message-title">—</dd></div>
+    </dl>
+    <div class="content-panel broadcast-preview-message" id="broadcast-confirm-message"></div>
+    <div class="form-feedback" id="broadcast-confirm-feedback" role="status" aria-live="polite"></div>
+    <div class="dialog-actions">
+      <button class="button button-quiet" type="button" data-close-dialog>Cancel</button>
+      <button class="button button-primary" id="broadcast-confirm-send" type="button">Confirm and send</button>
+    </div>
+  </dialog>
+
+  <script src="supabase-config.js"></script>
+  <script type="module" src="portal-admin.js"></script>
+</body>
+</html>
