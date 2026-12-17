@@ -65,6 +65,8 @@ const portfolioMimeByExtension = {
 };
 const portfolioSimpleUploadLimit = 6 * 1024 * 1024;
 const portfolioTusChunkSize = 6 * 1024 * 1024;
+const portfolioPreviewTtlSeconds = 120;
+let portfolioPreviewRequestId = 0;
 
 function showNotice(message, stateName = "success") {
   const notice = document.getElementById("admin-notice");
@@ -394,11 +396,123 @@ function openProjectDialog(project = null) {
   showDialog(document.getElementById("project-dialog"));
 }
 
+function clearPortfolioPreview() {
+  portfolioPreviewRequestId += 1;
+  const panel = document.getElementById("portfolio-preview-panel");
+  const video = document.getElementById("portfolio-preview-video");
+  const status = document.getElementById("portfolio-preview-status");
+  const refreshButton = document.getElementById("portfolio-preview-refresh");
+
+  if (video) {
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.hidden = true;
+  }
+  if (status) {
+    setFeedback(status, "");
+  }
+  if (refreshButton) {
+    refreshButton.disabled = false;
+  }
+  if (panel) {
+    delete panel.dataset.storagePath;
+    panel.hidden = true;
+  }
+}
+
+function isValidPortfolioStoragePath(storagePath) {
+  return typeof storagePath === "string" &&
+    /^portfolio\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(storagePath) &&
+    !storagePath.split("/").some((part) => !part || part === "." || part === "..");
+}
+
+async function loadPortfolioPreview(storagePath) {
+  const panel = document.getElementById("portfolio-preview-panel");
+  const video = document.getElementById("portfolio-preview-video");
+  const status = document.getElementById("portfolio-preview-status");
+  const refreshButton = document.getElementById("portfolio-preview-refresh");
+  const dialog = document.getElementById("portfolio-dialog");
+  if (!panel || !video || !status || !refreshButton || !isValidPortfolioStoragePath(storagePath)) {
+    clearPortfolioPreview();
+    return;
+  }
+
+  const requestId = ++portfolioPreviewRequestId;
+  panel.hidden = false;
+  panel.dataset.storagePath = storagePath;
+  refreshButton.disabled = true;
+  video.pause();
+  video.removeAttribute("src");
+  video.load();
+  video.hidden = true;
+  setFeedback(status, "Generating short-lived private preview…");
+
+  try {
+    await ensureValidUploadAccessToken();
+    if (requestId !== portfolioPreviewRequestId || !dialog?.open) return;
+
+    const { data: signed, error } = await state.client.storage
+      .from("portfolio-media")
+      .createSignedUrl(storagePath, portfolioPreviewTtlSeconds);
+    if (requestId !== portfolioPreviewRequestId || !dialog?.open) return;
+    if (error || !signed?.signedUrl) {
+      setFeedback(
+        status,
+        "Private preview could not be loaded. Click Refresh preview or verify your admin session.",
+        "error"
+      );
+      console.error("Could not create private portfolio preview URL.", { code: error?.code });
+      return;
+    }
+
+    const config = window.PRIYATAM_SUPABASE_CONFIG;
+    const expectedOrigin = config?.url ? new URL(config.url).origin : "";
+    const signedUrl = new URL(signed.signedUrl);
+    if (!expectedOrigin ||
+        signedUrl.origin !== expectedOrigin ||
+        !signedUrl.pathname.startsWith("/storage/v1/object/sign/portfolio-media/")) {
+      setFeedback(
+        status,
+        "Private preview URL could not be verified. Click Refresh preview to try again.",
+        "error"
+      );
+      return;
+    }
+
+    video.src = signedUrl.href;
+    video.hidden = false;
+    setFeedback(
+      status,
+      "Private 2-minute preview link active. Click Refresh preview if the link expires."
+    );
+  } catch (error) {
+    if (requestId !== portfolioPreviewRequestId) return;
+    const isAuthError = error?.code === "portfolio_upload_session_missing";
+    setFeedback(
+      status,
+      isAuthError
+        ? "Your admin session expired. Sign in again to preview this private video."
+        : "Private preview could not be loaded. Click Refresh preview to try again.",
+      "error"
+    );
+    console.error("Portfolio admin preview failed.", {
+      code: error?.code,
+      status: error?.status
+    });
+  } finally {
+    if (requestId === portfolioPreviewRequestId) {
+      refreshButton.disabled = false;
+    }
+  }
+}
+
 function openPortfolioDialog(item = null) {
   const form = document.getElementById("portfolio-form");
   form.reset();
   delete form.dataset.uploadedPath;
   delete form.dataset.uploadedFileSignature;
+  clearPortfolioPreview();
   form.elements.namedItem("id").value = item?.id || "";
   form.elements.namedItem("title").value = item?.title || "";
   form.elements.namedItem("category").value = item?.category || "client";
@@ -413,6 +527,9 @@ function openPortfolioDialog(item = null) {
   document.getElementById("portfolio-dialog-title").textContent = item ? "Edit selected work" : "Add selected work";
   setFeedback(document.getElementById("portfolio-form-feedback"), "");
   showDialog(document.getElementById("portfolio-dialog"));
+  if (item?.storage_path) {
+    void loadPortfolioPreview(item.storage_path);
+  }
 }
 
 async function saveProject(event) {
@@ -1568,6 +1685,28 @@ function bindActions() {
   });
   document.getElementById("portfolio-form").addEventListener("submit", (event) => {
     void savePortfolioItem(event).catch(reportError);
+  });
+  document.getElementById("portfolio-dialog").addEventListener("close", () => {
+    clearPortfolioPreview();
+  });
+  document.getElementById("portfolio-preview-refresh").addEventListener("click", () => {
+    const storagePath = document.getElementById("portfolio-preview-panel")?.dataset.storagePath;
+    if (storagePath) {
+      void loadPortfolioPreview(storagePath);
+    }
+  });
+  document.getElementById("portfolio-preview-video").addEventListener("error", (event) => {
+    const video = event.currentTarget;
+    if (video.hidden || !video.getAttribute("src")) return;
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.hidden = true;
+    setFeedback(
+      document.getElementById("portfolio-preview-status"),
+      "Preview link expired or could not be played. Click Refresh preview to generate a new link.",
+      "error"
+    );
   });
   document.getElementById("broadcast-audience").addEventListener("change", updateBroadcastAudienceControls);
   document.getElementById("broadcast-form").addEventListener("submit", (event) => {

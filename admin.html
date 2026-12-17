@@ -213,6 +213,14 @@
       <label for="portfolio-description">Description</label><textarea id="portfolio-description" name="description" rows="3" maxlength="2000"></textarea>
       <label for="portfolio-video-file">Private video file</label><input id="portfolio-video-file" name="video_file" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm">
       <p class="form-note" id="portfolio-media-status">Choose an MP4, MOV or WebM file up to 1 GB. Large uploads use resumable private Storage transfers.</p>
+      <div class="portfolio-preview-panel" id="portfolio-preview-panel" hidden>
+        <div class="portfolio-preview-head">
+          <span class="eyebrow">PRIVATE ADMIN PREVIEW</span>
+          <button class="text-button" id="portfolio-preview-refresh" type="button">Refresh preview</button>
+        </div>
+        <video class="portfolio-preview-video" id="portfolio-preview-video" controls playsinline preload="metadata" hidden></video>
+        <p class="form-note portfolio-preview-status" id="portfolio-preview-status" role="status" aria-live="polite"></p>
+      </div>
       <div class="form-row"><div><label for="portfolio-order">Display order</label><input id="portfolio-order" name="display_order" type="number" min="0" max="100000" value="0"></div><label class="checkbox-label"><input id="portfolio-published" name="published" type="checkbox"> Publish publicly</label></div>
       <p class="form-note">Publishing lets anyone watch this video through a 10-minute link. Do not publish client-confidential work. Unpublishing stops new links; existing links may work until they expire. Replacements retain previous stored files as backups.</p>
       <div class="dialog-actions"><button class="button button-quiet" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save work</button></div>

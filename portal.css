@@ -1158,6 +1158,50 @@ select {
   margin-top: 9px;
 }
 
+.portfolio-preview-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 4px 0;
+  padding: 14px;
+  border: 1px solid var(--portal-border);
+  border-radius: 12px;
+  background: rgba(8, 8, 8, 0.85);
+}
+
+.portfolio-preview-panel[hidden] {
+  display: none;
+}
+
+.portfolio-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.portfolio-preview-video {
+  display: block;
+  width: 100%;
+  max-height: 280px;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  background: #000;
+  object-fit: contain;
+}
+
+.portfolio-preview-video[hidden] {
+  display: none;
+}
+
+.portfolio-preview-status {
+  margin: 0;
+}
+
+.portfolio-preview-status[data-state="error"] {
+  color: var(--portal-danger, #f29d9d);
+}
+
 .compact-form {
   padding-top: 16px;
   border-top: 1px solid var(--portal-border);
