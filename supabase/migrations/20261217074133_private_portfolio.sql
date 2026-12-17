@@ -40,8 +40,16 @@ CREATE POLICY portfolio_items_admin_update
   ON public.portfolio_items FOR UPDATE TO authenticated
   USING ((SELECT private.is_admin()))
   WITH CHECK ((SELECT private.is_admin()));
+CREATE POLICY portfolio_items_admin_delete
+  ON public.portfolio_items FOR DELETE TO authenticated
+  USING ((SELECT private.is_admin()));
 
 REVOKE ALL ON TABLE public.portfolio_items FROM PUBLIC, anon, authenticated;
+REVOKE ALL PRIVILEGES (
+  id, title, category, description, media_url, thumbnail_url,
+  published, display_order, created_by, created_at, updated_at,
+  created_for, storage_path
+) ON TABLE public.portfolio_items FROM PUBLIC, anon, authenticated;
 GRANT SELECT (
   id, title, category, description, created_for, storage_path,
   published, display_order, created_by, created_at, updated_at
@@ -54,6 +62,7 @@ GRANT UPDATE (
   title, category, description, created_for, storage_path, published,
   display_order
 ) ON TABLE public.portfolio_items TO authenticated;
+GRANT DELETE ON TABLE public.portfolio_items TO authenticated;
 
 DO $block$
 BEGIN

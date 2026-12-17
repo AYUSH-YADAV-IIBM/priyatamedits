@@ -162,7 +162,7 @@ const portfolioData = {
         videos: []
     },
     ai: {
-        label: "AI CHARACTER · FACELESS REELS",
+        label: "AI - FACELESS",
         title: "AI content built for attention.",
         description: "AI character reels, faceless storytelling, captions, sound design and retention-focused editing.",
         videos: []
@@ -234,7 +234,7 @@ function createPortfolioCard(video) {
 
             <source
                 src="${escapeHTML(video.signedUrl)}"
-                type="video/mp4"
+                type="${escapeHTML(video.mimeType || "video/mp4")}"
             >
 
             Your browser does not support HTML5 video.
@@ -284,27 +284,31 @@ function createPortfolioCard(video) {
 ========================================================= */
 
 let currentCategory = "client";
-let portfolioAuthorized = false;
+let portfolioStatus = "loading";
+let portfolioErrorMessage = "Published videos are temporarily unavailable.";
 
-window.showLockedPortfolio = function (message = "Sign in to explore exclusive editing videos.") {
-    portfolioAuthorized = false;
-    Object.values(portfolioData).forEach(category => {
-        category.videos = [];
-    });
-    renderPortfolio(currentCategory, message);
-};
-
-window.showAuthorizedPortfolio = function (videosByCategory) {
+window.showPublicPortfolio = function (videosByCategory) {
     Object.keys(portfolioData).forEach(category => {
         portfolioData[category].videos = Array.isArray(videosByCategory[category])
             ? videosByCategory[category]
             : [];
     });
-    portfolioAuthorized = true;
+    portfolioStatus = "ready";
     renderPortfolio(currentCategory);
 };
 
-function renderPortfolio(category = "client", lockedMessage = "Sign in to explore exclusive editing videos.") {
+window.showPublicPortfolioUnavailable = function (message) {
+    Object.values(portfolioData).forEach(category => {
+        category.videos = [];
+    });
+    portfolioErrorMessage = typeof message === "string" && message.trim()
+        ? message
+        : "Published videos are temporarily unavailable.";
+    portfolioStatus = "error";
+    renderPortfolio(currentCategory);
+};
+
+function renderPortfolio(category = "client") {
 
     if (!slider) return;
 
@@ -343,22 +347,21 @@ function renderPortfolio(category = "client", lockedMessage = "Sign in to explor
     slider.innerHTML = "";
 
 
-    if (!portfolioAuthorized) {
-        slider.innerHTML = `
-            <article class="portfolio-locked-card" role="status">
-                <span class="portfolio-lock-icon" aria-hidden="true">🔒</span>
-                <h3>LOGIN TO SEE MY EDITING</h3>
-                <p>${escapeHTML(lockedMessage)}</p>
-                <a class="portfolio-login-button" href="login.html">LOGIN NOW</a>
-            </article>
-        `;
+    if (portfolioStatus !== "ready") {
+        const status = document.createElement("div");
+        status.className = "portfolio-empty-state";
+        status.setAttribute("role", "status");
+        status.textContent = portfolioStatus === "loading"
+            ? "Loading published showcase videos…"
+            : portfolioErrorMessage;
+        slider.appendChild(status);
         slider.scrollLeft = 0;
         updatePortfolioButtons();
         return;
     }
 
     if (!data.videos.length) {
-        slider.innerHTML = '<div class="portfolio-empty-state">No videos are available in this category yet.</div>';
+        slider.innerHTML = '<div class="portfolio-empty-state">No approved videos are available in this category yet.</div>';
         slider.scrollLeft = 0;
         updatePortfolioButtons();
         return;

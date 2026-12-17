@@ -104,7 +104,7 @@
 
         <section class="portal-view" id="admin-view-portfolio" aria-labelledby="portfolio-title" hidden>
           <div class="section-heading"><div><p class="eyebrow">SELECTED WORK</p><h2 id="portfolio-title">Portfolio content</h2></div><button class="button button-primary" id="portfolio-add-button" type="button" data-open-portfolio>Add work <span aria-hidden="true">＋</span></button></div>
-          <p class="section-note">Portfolio metadata and videos are private. Published work is available only to signed-in customer accounts and verified admins.</p>
+          <p class="section-note">Published showcase videos are viewable by anyone through 10-minute links. Keep client-confidential work unpublished; the Storage bucket remains private.</p>
           <p class="form-note" id="portfolio-schema-warning" role="status" hidden>The private portfolio migration is pending. Portfolio uploads are temporarily unavailable; other admin tools remain available.</p>
           <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Work</th><th>Category</th><th>Media</th><th>Visibility</th><th>Order</th><th></th></tr></thead><tbody id="portfolio-table"></tbody></table></div></div>
         </section>
@@ -204,7 +204,7 @@
 
   <dialog class="portal-dialog" id="portfolio-dialog" aria-labelledby="portfolio-dialog-title">
     <button class="dialog-close" type="button" data-close-dialog aria-label="Close portfolio form">×</button>
-    <p class="eyebrow">PRIVATE PORTFOLIO MEDIA</p><h2 id="portfolio-dialog-title">Add selected work</h2>
+    <p class="eyebrow">PRIVATE STORAGE · PUBLICATION CONTROLS</p><h2 id="portfolio-dialog-title">Add selected work</h2>
     <form class="portal-form" id="portfolio-form">
       <input type="hidden" name="id">
       <label for="portfolio-title-input">Title</label><input id="portfolio-title-input" name="title" type="text" maxlength="160" required>
@@ -212,9 +212,9 @@
       <label for="portfolio-created-for">Created for</label><input id="portfolio-created-for" name="created_for" type="text" maxlength="160">
       <label for="portfolio-description">Description</label><textarea id="portfolio-description" name="description" rows="3" maxlength="2000"></textarea>
       <label for="portfolio-video-file">Private video file</label><input id="portfolio-video-file" name="video_file" type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm">
-      <p class="form-note" id="portfolio-media-status">Choose an MP4, MOV or WebM file up to 1 GB. Videos are stored privately.</p>
-      <div class="form-row"><div><label for="portfolio-order">Display order</label><input id="portfolio-order" name="display_order" type="number" min="0" max="100000" value="0"></div><label class="checkbox-label"><input id="portfolio-published" name="published" type="checkbox"> Show to signed-in customers</label></div>
-      <p class="form-note">Only authenticated customer accounts and verified admins can view published videos. Existing uploads are retained when you replace or unpublish an item.</p>
+      <p class="form-note" id="portfolio-media-status">Choose an MP4, MOV or WebM file up to 1 GB. Large uploads use resumable private Storage transfers.</p>
+      <div class="form-row"><div><label for="portfolio-order">Display order</label><input id="portfolio-order" name="display_order" type="number" min="0" max="100000" value="0"></div><label class="checkbox-label"><input id="portfolio-published" name="published" type="checkbox"> Publish publicly</label></div>
+      <p class="form-note">Publishing lets anyone watch this video through a 10-minute link. Do not publish client-confidential work. Unpublishing stops new links; existing links may work until they expire. Replacements retain previous stored files as backups.</p>
       <div class="dialog-actions"><button class="button button-quiet" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save work</button></div>
       <div class="form-feedback" id="portfolio-form-feedback" role="status" aria-live="polite"></div>
     </form>

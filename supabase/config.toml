@@ -1,0 +1,4 @@
+project_id = "fsigcsdmaerpvyqyszwx"
+
+[functions.public-portfolio]
+verify_jwt = false

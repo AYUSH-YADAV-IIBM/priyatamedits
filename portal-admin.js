@@ -58,6 +58,13 @@ const allowedFileTypes = new Set([
   "video/webm"
 ]);
 const allowedPortfolioVideoTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
+const portfolioMimeByExtension = {
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+  webm: "video/webm"
+};
+const portfolioSimpleUploadLimit = 6 * 1024 * 1024;
+const portfolioTusChunkSize = 6 * 1024 * 1024;
 
 function showNotice(message, stateName = "success") {
   const notice = document.getElementById("admin-notice");
@@ -229,7 +236,7 @@ function renderPortfolio() {
     matchesSearch(item.title, item.description, item.category)
   );
   document.getElementById("portfolio-table").innerHTML = rows.length
-    ? rows.map((item) => `<tr><td><strong>${escapeHTML(item.title)}</strong><small class="table-subtext">${escapeHTML(item.description || "")}</small></td><td>${escapeHTML(humanize(item.category))}</td><td>${item.storage_path ? '<span class="status-badge status-completed">Private video ready</span>' : '<span class="status-badge">Upload needed</span>'}</td><td>${item.published ? '<span class="status-badge status-completed">Available to customers</span>' : '<span class="status-badge">Unpublished</span>'}</td><td>${Number(item.display_order) || 0}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-portfolio" data-id="${escapeHTML(item.id)}">Edit</button>${item.published ? `<button class="text-button danger-text" type="button" data-action="archive-portfolio" data-id="${escapeHTML(item.id)}">Unpublish</button>` : ""}</td></tr>`).join("")
+    ? rows.map((item) => `<tr><td><strong>${escapeHTML(item.title)}</strong><small class="table-subtext">${escapeHTML(item.description || "")}</small></td><td>${escapeHTML(humanize(item.category))}</td><td>${item.storage_path ? '<span class="status-badge status-completed">Private video ready</span>' : '<span class="status-badge">Upload needed</span>'}</td><td>${item.published ? '<span class="status-badge status-completed">Public</span>' : '<span class="status-badge">Unpublished</span>'}</td><td>${Number(item.display_order) || 0}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-portfolio" data-id="${escapeHTML(item.id)}">Edit</button>${item.published ? `<button class="text-button danger-text" type="button" data-action="archive-portfolio" data-id="${escapeHTML(item.id)}">Unpublish</button>` : ""}</td></tr>`).join("")
     : noRows("No portfolio items match this search.", 6);
 }
 
@@ -390,6 +397,8 @@ function openProjectDialog(project = null) {
 function openPortfolioDialog(item = null) {
   const form = document.getElementById("portfolio-form");
   form.reset();
+  delete form.dataset.uploadedPath;
+  delete form.dataset.uploadedFileSignature;
   form.elements.namedItem("id").value = item?.id || "";
   form.elements.namedItem("title").value = item?.title || "";
   form.elements.namedItem("category").value = item?.category || "client";
@@ -399,8 +408,8 @@ function openPortfolioDialog(item = null) {
   form.elements.namedItem("published").checked = Boolean(item?.published);
   form.elements.namedItem("video_file").required = !item?.storage_path;
   document.getElementById("portfolio-media-status").textContent = item?.storage_path
-    ? "A private video is already stored. Select a replacement only if needed."
-    : "Choose an MP4, MOV or WebM file up to 1 GB. Videos are stored privately.";
+    ? "A private video is already stored. Replacements are uploaded as new files; the existing file is retained."
+    : "Choose an MP4, MOV or WebM file up to 1 GB. Large uploads use resumable transfers to private Storage.";
   document.getElementById("portfolio-dialog-title").textContent = item ? "Edit selected work" : "Add selected work";
   setFeedback(document.getElementById("portfolio-form-feedback"), "");
   showDialog(document.getElementById("portfolio-dialog"));
@@ -604,43 +613,82 @@ async function uploadDeliverable(event) {
 
   submit.disabled = true;
   setFeedback(feedback, "Uploading private file…");
-  const cleanName = file.name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^\.+/, "").slice(0, 120) || "deliverable";
-  const path = `${project.client_id}/${project.id}/${crypto.randomUUID()}-${cleanName}`;
-  const { error: uploadError } = await state.client.storage
-    .from("client-deliverables")
-    .upload(path, file, { upsert: false, contentType: file.type });
-  if (uploadError) {
-    submit.disabled = false;
-    setFeedback(feedback, "Upload failed. Check file size/type and try again.", "error");
-    console.error("Could not upload project deliverable.", { code: uploadError.code });
-    return;
-  }
+  try {
+    let accessToken;
+    try {
+      accessToken = await ensureValidUploadAccessToken();
+    } catch (authError) {
+      const isSessionError = authError?.code === "portfolio_upload_session_missing";
+      setFeedback(
+        feedback,
+        isSessionError
+          ? "Your admin session expired. Please sign in again before uploading."
+          : "Could not verify your admin session. Please refresh or sign in again.",
+        "error"
+      );
+      console.error("Could not verify session for deliverable upload.", {
+        code: authError?.code,
+        status: authError?.status
+      });
+      return;
+    }
 
-  const { error: metadataError } = await state.client.from("project_deliverables").insert({
-    project_id: project.id,
-    file_name: file.name,
-    storage_path: path,
-    created_by: state.user.id
-  });
-  if (metadataError) {
-    const { error: cleanupError } = await state.client.storage
+    const cleanName = file.name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^\.+/, "").slice(0, 120) || "deliverable";
+    const path = `${project.client_id}/${project.id}/${crypto.randomUUID()}-${cleanName}`;
+    let { error: uploadError } = await state.client.storage
       .from("client-deliverables")
-      .remove([path]);
-    submit.disabled = false;
-    setFeedback(feedback, cleanupError
-      ? "File metadata failed and temporary storage cleanup also failed. Contact support before retrying."
-      : "File metadata could not be saved; the uploaded file was removed. Please try again.", "error");
-    console.error("Could not save deliverable metadata.", {
-      code: metadataError.code,
-      cleanupCode: cleanupError?.code
-    });
-    return;
-  }
+      .upload(path, file, { upsert: false, contentType: file.type });
+    if (uploadError && (uploadError.statusCode === "401" || uploadError.status === 401)) {
+      try {
+        accessToken = await refreshTusAccessToken(accessToken, 401);
+        ({ error: uploadError } = await state.client.storage
+          .from("client-deliverables")
+          .upload(path, file, { upsert: false, contentType: file.type }));
+      } catch (refreshError) {
+        setFeedback(
+          feedback,
+          "Your admin session expired. Please sign in again and retry.",
+          "error"
+        );
+        console.error("Could not refresh session for deliverable upload.", {
+          code: refreshError?.code,
+          status: refreshError?.status
+        });
+        return;
+      }
+    }
+    if (uploadError) {
+      setFeedback(feedback, "Upload failed. Check file size/type and try again.", "error");
+      console.error("Could not upload project deliverable.", { code: uploadError.code });
+      return;
+    }
 
-  submit.disabled = false;
-  fileInput.value = "";
-  setFeedback(feedback, "Private deliverable uploaded.", "success");
-  await loadDeliverables(project);
+    const { error: metadataError } = await state.client.from("project_deliverables").insert({
+      project_id: project.id,
+      file_name: file.name,
+      storage_path: path,
+      created_by: state.user.id
+    });
+    if (metadataError) {
+      const { error: cleanupError } = await state.client.storage
+        .from("client-deliverables")
+        .remove([path]);
+      setFeedback(feedback, cleanupError
+        ? "File metadata failed and temporary storage cleanup also failed. Contact support before retrying."
+        : "File metadata could not be saved; the uploaded file was removed. Please try again.", "error");
+      console.error("Could not save deliverable metadata.", {
+        code: metadataError.code,
+        cleanupCode: cleanupError?.code
+      });
+      return;
+    }
+
+    fileInput.value = "";
+    setFeedback(feedback, "Private deliverable uploaded.", "success");
+    await loadDeliverables(project);
+  } finally {
+    submit.disabled = false;
+  }
 }
 
 async function deleteDeliverable(button) {
@@ -662,6 +710,231 @@ async function deleteDeliverable(button) {
   if (project) await loadDeliverables(project);
 }
 
+function portfolioUploadError(code, status) {
+  const error = new Error(code);
+  error.code = code;
+  error.status = status;
+  return error;
+}
+
+function resolvePortfolioVideoType(file) {
+  if (!file) return "";
+  const rawType = String(file.type || "").toLowerCase().split(";")[0].trim();
+  if (allowedPortfolioVideoTypes.has(rawType)) return rawType;
+  if (rawType === "video/x-quicktime") return "video/quicktime";
+  if (!rawType || rawType === "application/octet-stream") {
+    const extension = String(file.name || "").split(".").pop()?.toLowerCase() || "";
+    return portfolioMimeByExtension[extension] || "";
+  }
+  return "";
+}
+
+function getPortfolioFileSignature(file) {
+  return `${file.name}:${file.size}:${file.lastModified}`;
+}
+
+function encodeTusMetadataValue(value) {
+  const bytes = new TextEncoder().encode(String(value));
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+async function ensureValidUploadAccessToken() {
+  const { data: sessionData, error: sessionError } = await state.client.auth.getSession();
+  if (sessionError) throw sessionError;
+
+  let session = sessionData.session;
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const expiresSoon = !session?.expires_at || session.expires_at - nowSeconds < 120;
+
+  if (!session?.access_token || expiresSoon) {
+    const { data: refreshed, error: refreshError } = await state.client.auth.refreshSession();
+    if (refreshError) throw refreshError;
+    session = refreshed.session;
+  }
+
+  if (!session?.access_token) {
+    throw portfolioUploadError("portfolio_upload_session_missing");
+  }
+
+  return session.access_token;
+}
+
+async function refreshTusAccessToken(previousToken, status) {
+  const { data: refreshed, error: refreshError } = await state.client.auth.refreshSession();
+  if (refreshError) throw refreshError;
+  const nextToken = refreshed.session?.access_token;
+  if (!nextToken || nextToken === previousToken) {
+    throw portfolioUploadError("tus_session_expired", status);
+  }
+  return nextToken;
+}
+
+async function getPortfolioTusOffset(uploadUrl, headers, fileSize, onRefreshAuth) {
+  let response = await fetch(uploadUrl, {
+    method: "HEAD",
+    headers: { ...headers, "Tus-Resumable": "1.0.0" }
+  });
+  if (response.status === 401 && typeof onRefreshAuth === "function") {
+    await onRefreshAuth(response.status);
+    response = await fetch(uploadUrl, {
+      method: "HEAD",
+      headers: { ...headers, "Tus-Resumable": "1.0.0" }
+    });
+  }
+  if (!response.ok) {
+    throw portfolioUploadError("tus_offset_unavailable", response.status);
+  }
+
+  const rawOffset = response.headers.get("Upload-Offset");
+  const offset = Number(rawOffset);
+  if (rawOffset === null || !Number.isSafeInteger(offset) || offset < 0 || offset > fileSize) {
+    throw portfolioUploadError("tus_offset_invalid");
+  }
+  return offset;
+}
+
+async function uploadPrivatePortfolioVideo(path, file, contentType, onProgress) {
+  let accessToken = await ensureValidUploadAccessToken();
+
+  if (file.size <= portfolioSimpleUploadLimit) {
+    let { error } = await state.client.storage
+      .from("portfolio-media")
+      .upload(path, file, { upsert: false, contentType });
+    if (error && (error.statusCode === "401" || error.status === 401)) {
+      accessToken = await refreshTusAccessToken(accessToken, 401);
+      ({ error } = await state.client.storage
+        .from("portfolio-media")
+        .upload(path, file, { upsert: false, contentType }));
+    }
+    if (error) throw error;
+    onProgress(file.size);
+    return;
+  }
+
+  const config = window.PRIYATAM_SUPABASE_CONFIG;
+  if (!config || typeof config.url !== "string" ||
+      typeof config.publishableKey !== "string" ||
+      !config.publishableKey.startsWith("sb_publishable_")) {
+    throw portfolioUploadError("portfolio_upload_config_invalid");
+  }
+
+  const projectUrl = new URL(config.url);
+  const projectRef = projectUrl.hostname.split(".")[0];
+  if (!projectRef || !projectUrl.hostname.endsWith(".supabase.co")) {
+    throw portfolioUploadError("portfolio_upload_project_invalid");
+  }
+
+  const endpoint = `https://${projectRef}.storage.supabase.co/storage/v1/upload/resumable`;
+  const headers = {
+    authorization: `Bearer ${accessToken}`,
+    apikey: config.publishableKey
+  };
+  const metadata = [
+    ["bucketName", "portfolio-media"],
+    ["objectName", path],
+    ["contentType", contentType],
+    ["cacheControl", "3600"]
+  ].map(([key, value]) => `${key} ${encodeTusMetadataValue(value)}`).join(",");
+  const startRequestInit = () => ({
+    method: "POST",
+    headers: {
+      ...headers,
+      "Tus-Resumable": "1.0.0",
+      "Upload-Length": String(file.size),
+      "Upload-Metadata": metadata,
+      "x-upsert": "false"
+    }
+  });
+  let start = await fetch(endpoint, startRequestInit());
+  if (start.status === 401) {
+    accessToken = await refreshTusAccessToken(accessToken, start.status);
+    headers.authorization = `Bearer ${accessToken}`;
+    start = await fetch(endpoint, startRequestInit());
+  }
+  if (!start.ok) {
+    throw portfolioUploadError("tus_start_failed", start.status);
+  }
+
+  const location = start.headers.get("Location");
+  if (!location) throw portfolioUploadError("tus_location_missing");
+
+  const uploadUrl = new URL(location, endpoint);
+  if (uploadUrl.protocol !== "https:" || uploadUrl.origin !== new URL(endpoint).origin) {
+    throw portfolioUploadError("tus_location_invalid");
+  }
+
+  let offset = Number(start.headers.get("Upload-Offset") || "0");
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > file.size) {
+    throw portfolioUploadError("tus_offset_invalid");
+  }
+
+  let retries = 0;
+  onProgress(offset);
+  while (offset < file.size) {
+    const end = Math.min(offset + portfolioTusChunkSize, file.size);
+    const response = await fetch(uploadUrl, {
+      method: "PATCH",
+      headers: {
+        ...headers,
+        "Tus-Resumable": "1.0.0",
+        "Upload-Offset": String(offset),
+        "Content-Type": "application/offset+octet-stream"
+      },
+      body: file.slice(offset, end)
+    }).catch(() => null);
+
+    if (response?.ok) {
+      const responseOffset = response.headers.get("Upload-Offset");
+      const nextOffset = responseOffset === null ? end : Number(responseOffset);
+      if (!Number.isSafeInteger(nextOffset) ||
+          nextOffset <= offset ||
+          nextOffset > end) {
+        throw portfolioUploadError("tus_offset_invalid");
+      }
+      offset = nextOffset;
+      retries = 0;
+      onProgress(offset);
+      continue;
+    }
+
+    if (response && ![408, 409, 429, 500, 502, 503, 504].includes(response.status)) {
+      if (response.status === 401 && retries < 3) {
+        accessToken = await refreshTusAccessToken(accessToken, response.status);
+        headers.authorization = `Bearer ${accessToken}`;
+        retries += 1;
+        continue;
+      }
+      throw portfolioUploadError("tus_chunk_failed", response.status);
+    }
+
+    const serverOffset = await getPortfolioTusOffset(
+      uploadUrl,
+      headers,
+      file.size,
+      async (status) => {
+        accessToken = await refreshTusAccessToken(accessToken, status);
+        headers.authorization = `Bearer ${accessToken}`;
+      }
+    );
+    if (serverOffset > offset && serverOffset <= end) {
+      offset = serverOffset;
+      retries = 0;
+      onProgress(offset);
+      continue;
+    }
+    if (serverOffset !== offset || retries >= 3) {
+      throw portfolioUploadError("tus_chunk_retry_exhausted", response?.status);
+    }
+
+    await new Promise((resolve) => window.setTimeout(resolve, 500 * (2 ** retries)));
+    retries += 1;
+  }
+}
+
 async function savePortfolioItem(event) {
   event.preventDefault();
   const form = event.currentTarget;
@@ -671,11 +944,12 @@ async function savePortfolioItem(event) {
   const id = String(fields.get("id") || "");
   const existing = state.portfolio.find((item) => item.id === id);
   const file = form.elements.namedItem("video_file").files?.[0] || null;
+  const videoMimeType = resolvePortfolioVideoType(file);
   if (!file && !existing?.storage_path) {
     setFeedback(feedback, "Choose a video before saving this portfolio item.", "error");
     return;
   }
-  if (file && (!allowedPortfolioVideoTypes.has(file.type) || file.size > 1073741824)) {
+  if (file && (!videoMimeType || file.size === 0 || file.size > 1073741824)) {
     setFeedback(feedback, "Choose an MP4, MOV or WebM video smaller than 1 GB.", "error");
     return;
   }
@@ -694,23 +968,59 @@ async function savePortfolioItem(event) {
     setFeedback(feedback, "Upload a private video before publishing this item.", "error");
     return;
   }
+  if (published && !existing?.published &&
+      !window.confirm("Publish this video on the public homepage? Anyone will be able to watch it. Keep client-confidential work unpublished.")) {
+    return;
+  }
+  if (published && existing?.published && file &&
+      !window.confirm("Replace the public video now? The existing private file will be retained as a backup.")) {
+    return;
+  }
 
   submit.disabled = true;
   let uploadedPath = null;
   try {
     if (file) {
-      setFeedback(feedback, "Uploading video to private storage…");
-      const cleanName = file.name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^\.+/, "").slice(0, 120) || "portfolio-video";
-      storagePath = `portfolio/${crypto.randomUUID()}/${cleanName}`;
-      const { error: uploadError } = await state.client.storage
-        .from("portfolio-media")
-        .upload(storagePath, file, { upsert: false, contentType: file.type });
-      if (uploadError) {
-        setFeedback(feedback, "The private video upload failed. Check file size/type and try again.", "error");
-        console.error("Could not upload a private portfolio video.", { code: uploadError.code });
-        return;
+      const fileSignature = getPortfolioFileSignature(file);
+      if (form.dataset.uploadedPath && form.dataset.uploadedFileSignature === fileSignature) {
+        storagePath = form.dataset.uploadedPath;
+        uploadedPath = storagePath;
+      } else {
+        setFeedback(feedback, "Uploading video to private storage…");
+        const extension = {
+          "video/mp4": "mp4",
+          "video/quicktime": "mov",
+          "video/webm": "webm"
+        }[videoMimeType];
+        let cleanName = file.name.replace(/[^A-Za-z0-9._-]+/g, "-").replace(/^\.+/, "").slice(0, 120) || "portfolio-video";
+        if (!cleanName.toLowerCase().endsWith(`.${extension}`)) {
+          cleanName = `${cleanName}.${extension}`;
+        }
+        storagePath = `portfolio/${crypto.randomUUID()}/${cleanName}`;
+        try {
+          await uploadPrivatePortfolioVideo(storagePath, file, videoMimeType, (uploadedBytes) => {
+            const progress = Math.floor((uploadedBytes / file.size) * 100);
+            setFeedback(feedback, `Uploading video to private storage… ${progress}%`);
+          });
+        } catch (uploadError) {
+          const isAuthError = ["portfolio_upload_session_missing", "tus_session_expired"].includes(uploadError?.code);
+          setFeedback(
+            feedback,
+            isAuthError
+              ? "Your admin session expired. Please sign in again and retry; existing stored files were retained."
+              : "Upload failed. Confirm you are signed in as an admin and retry; existing stored files were retained.",
+            "error"
+          );
+          console.error("Could not upload a private portfolio video.", {
+            code: uploadError?.code,
+            status: uploadError?.status
+          });
+          return;
+        }
+        uploadedPath = storagePath;
+        form.dataset.uploadedPath = storagePath;
+        form.dataset.uploadedFileSignature = fileSignature;
       }
-      uploadedPath = storagePath;
     }
 
     setFeedback(feedback, "Saving portfolio details…");
@@ -721,12 +1031,14 @@ async function savePortfolioItem(event) {
     const { error } = await query;
     if (error) {
       setFeedback(feedback, uploadedPath
-        ? "Video uploaded privately, but its details were not saved. The file was retained; review the item before retrying."
+        ? "Video uploaded privately, but its details were not saved. The file was retained; click Save work to retry without re-uploading."
         : "Portfolio details could not be saved. Please try again.", "error");
       console.error("Could not save portfolio metadata.", { code: error.code });
       return;
     }
 
+    delete form.dataset.uploadedPath;
+    delete form.dataset.uploadedFileSignature;
     closeDialog(document.getElementById("portfolio-dialog"));
     showNotice(id ? "Portfolio item updated." : "Portfolio item added.");
     await loadData();
@@ -736,7 +1048,7 @@ async function savePortfolioItem(event) {
 }
 
 async function archivePortfolioItem(id) {
-  if (!window.confirm("Unpublish this item? Its metadata and private video will be retained.")) return;
+  if (!window.confirm("Remove this video from the public homepage? Its metadata and private Storage file will be retained.")) return;
   const { error } = await state.client.from("portfolio_items")
     .update({ published: false })
     .eq("id", id);

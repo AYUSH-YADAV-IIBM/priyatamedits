@@ -216,14 +216,16 @@
 
             <a href="#contact">Contact</a>
 
-            <a class="login-link" href="login.html">
-                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                    <circle cx="12" cy="12" r="9"></circle>
-                    <circle cx="12" cy="9" r="3"></circle>
-                    <path d="M6.5 19c.9-3.1 3-4.7 5.5-4.7s4.6 1.6 5.5 4.7"></path>
-                </svg>
-                <span>Login</span>
-            </a>
+            <div class="nav-auth" id="nav-auth-desktop">
+                <a class="login-link" href="login.html">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <circle cx="12" cy="12" r="9"></circle>
+                        <circle cx="12" cy="9" r="3"></circle>
+                        <path d="M6.5 19c.9-3.1 3-4.7 5.5-4.7s4.6 1.6 5.5 4.7"></path>
+                    </svg>
+                    <span>Login</span>
+                </a>
+            </div>
 
         </nav>
 
@@ -263,36 +265,28 @@
 
         <a href="#contact">Contact</a>
 
-        <a class="login-link" href="login.html">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <circle cx="12" cy="12" r="9"></circle>
-                <circle cx="12" cy="9" r="3"></circle>
-                <path d="M6.5 19c.9-3.1 3-4.7 5.5-4.7s4.6 1.6 5.5 4.7"></path>
-            </svg>
-            <span>Login</span>
-        </a>
+        <div class="mobile-auth" id="nav-auth-mobile">
+            <a class="login-link" href="login.html">
+                <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <circle cx="12" cy="12" r="9"></circle>
+                    <circle cx="12" cy="9" r="3"></circle>
+                    <path d="M6.5 19c.9-3.1 3-4.7 5.5-4.7s4.6 1.6 5.5 4.7"></path>
+                </svg>
+                <span>Login</span>
+            </a>
+        </div>
 
         <a href="#feedback">Feedback</a>
 
     </div>
 
 
-    <section class="editing-login-cta" aria-labelledby="editing-login-cta-title">
-        <div class="editing-login-cta__inner">
-            <h2 id="editing-login-cta-title">WANT TO SEE MY EDITING?</h2>
-            <h3 class="editing-login-cta__section-heading">MY EDITING VIDEOS</h3>
-            <div class="editing-login-cta__lock-preview">
-                <svg class="editing-login-cta__lock-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
-                    <rect x="8" y="21" width="32" height="23" rx="5" stroke="currentColor" stroke-width="3"></rect>
-                    <path d="M16 21v-6a8 8 0 1 1 16 0v6" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path>
-                    <circle cx="24" cy="32" r="2.5" fill="currentColor"></circle>
-                </svg>
-                <p class="editing-login-cta__main-text">LOGIN TO SEE MY EDITING</p>
-            </div>
-            <p class="editing-login-cta__description">Sign in to explore exclusive client editing videos.</p>
-            <a class="editing-login-cta__button" href="login.html">LOGIN NOW</a>
+    <div class="editing-login-strip" role="region" aria-label="Private client editing access">
+        <div class="editing-login-strip__inner">
+            <span class="editing-login-strip__text">Want to see my private editing work?</span>
+            <a class="editing-login-strip__button" href="login.html">LOGIN</a>
         </div>
-    </section>
+    </div>
 
 
     <!-- HERO -->
@@ -676,7 +670,7 @@
                 </button>
 
                 <button class="portfolio-tab" data-category="ai" type="button">
-                    AI · FACELESS
+                    AI - FACELESS
                 </button>
 
                 <!--
@@ -2144,6 +2138,7 @@
 <script src="supabase-config.js"></script>
 <script src="script.js"></script>
 <script src="portfolio-live.js"></script>
+<script type="module" src="nav-auth.js"></script>
 
 <!-- PREMIUM FLOATING WHATSAPP -->
 <a
