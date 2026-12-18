@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#101820">
   <meta name="robots" content="noindex, nofollow">
   <meta name="googlebot" content="noindex, nofollow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://fsigcsdmaerpvyqyszwx.supabase.co; connect-src 'self' https://fsigcsdmaerpvyqyszwx.supabase.co https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; form-action 'self';">
   <title>Request &amp; Payment Status | Priyatam Edits</title>
   <link rel="icon" href="profile.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -73,126 +75,6 @@
   </footer>
 
   <script src="supabase-config.js"></script>
-  <script type="module">
-    import { getPortalClient, humanize } from "./portal-core.js";
-
-    const params = new URLSearchParams(window.location.search);
-    const bookingId = params.get("booking_id");
-    const paymentRequestId = params.get("payment_request_id");
-    const statusParam = params.get("status") || "quote_pending";
-    const reasonParam = params.get("reason") || "";
-
-    const badge = document.getElementById("result-badge");
-    const title = document.getElementById("result-title");
-    const message = document.getElementById("result-message");
-    const retryBtn = document.getElementById("result-retry-btn");
-
-    function formatInr(paise) {
-      if (paise === null || paise === undefined) return "Pending Studio Quote";
-      return `INR ${(Number(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    }
-
-    function renderState(status, details = {}) {
-      const normalized = ["paid", "partial_paid", "failed", "quote_pending"].includes(status) ? status : "pending";
-      badge.dataset.status = (normalized === "paid" || normalized === "partial_paid")
-        ? "paid"
-        : normalized === "failed"
-          ? "failed"
-          : normalized === "quote_pending"
-            ? "custom_quote"
-            : "pending";
-
-      badge.textContent = normalized === "paid"
-        ? "Payment Verified"
-        : normalized === "partial_paid"
-          ? "Advance Verified"
-          : normalized === "failed"
-            ? "Payment Failed"
-            : normalized === "quote_pending"
-              ? "Project Request Received"
-              : "Awaiting Payment";
-
-      if (normalized === "paid" || normalized === "partial_paid") {
-        title.textContent = normalized === "partial_paid"
-          ? "Advance payment verified — receipt emailed."
-          : "Payment verified — receipt emailed.";
-        message.textContent = "Your transaction is verified via Razorpay and an official receipt has been emailed to your registered address. View or download it anytime in My Payments.";
-        retryBtn.hidden = true;
-      } else if (normalized === "failed") {
-        title.textContent = "Payment could not be completed.";
-        message.textContent = reasonParam || "Your project quotation remains active in My Payments. You can safely retry checkout there.";
-        retryBtn.href = paymentRequestId
-          ? `dashboard.html?view=payments&pay_request=${encodeURIComponent(paymentRequestId)}`
-          : "dashboard.html?view=payments";
-        retryBtn.hidden = false;
-      } else if (normalized === "quote_pending") {
-        title.textContent = "Your project brief has been received.";
-        message.textContent = "Priyatam Edits will review your footage and scope and send your private custom quotation via email and in-portal notification.";
-        retryBtn.hidden = true;
-      } else {
-        title.textContent = "Awaiting quotation confirmation.";
-        message.textContent = "Open My Payments in your dashboard to review quotations and complete payment when ready.";
-        retryBtn.hidden = true;
-      }
-
-      document.getElementById("res-code").textContent = details.code || params.get("code") || "—";
-      document.getElementById("res-project").textContent = details.project || "—";
-      document.getElementById("res-service").textContent = details.service || "—";
-      document.getElementById("res-amount").textContent = details.amount || "—";
-      document.getElementById("res-total").textContent = details.total || "Pending Studio Quote";
-      document.getElementById("res-remaining").textContent = details.remaining || "—";
-      document.getElementById("res-payment-id").textContent = details.paymentId || params.get("payment_id") || "—";
-      document.getElementById("res-order-id").textContent = details.orderId || params.get("order_id") || "—";
-    }
-
-    async function loadVerifiedState() {
-      renderState(statusParam);
-      if (!bookingId) return;
-      try {
-        const client = getPortalClient({ reuseAuthClient: false });
-        const { data: sessionData } = await client.auth.getSession();
-        if (!sessionData?.session) return;
-
-        const [{ data: booking }, { data: payments }] = await Promise.all([
-          client.from("bookings").select("*").eq("id", bookingId).maybeSingle(),
-          client.from("booking_payments")
-            .select("*")
-            .eq("booking_id", bookingId)
-            .order("created_at", { ascending: false })
-            .limit(1)
-        ]);
-
-        if (!booking) return;
-        const latestPay = payments?.[0];
-        const remainingPaise = booking.total_quoted_paise
-          ? Math.max(0, Number(booking.total_quoted_paise) - Number(booking.amount_paid_paise || 0))
-          : null;
-
-        let liveStatus = statusParam;
-        if (booking.payment_status === "paid" || latestPay?.status === "captured") {
-          liveStatus = booking.payment_status === "partial_paid" ? "partial_paid" : "paid";
-        } else if (booking.payment_status === "quote_pending") {
-          liveStatus = "quote_pending";
-        } else if (booking.payment_status === "failed" || latestPay?.status === "failed") {
-          liveStatus = "failed";
-        }
-
-        renderState(liveStatus, {
-          code: booking.booking_code,
-          project: booking.project_title,
-          service: `${booking.service_type} (${humanize(booking.order_status)})`,
-          amount: latestPay?.amount_paise ? formatInr(latestPay.amount_paise) : "—",
-          total: booking.total_quoted_paise ? formatInr(booking.total_quoted_paise) : "Pending Studio Quote",
-          remaining: remainingPaise !== null ? formatInr(remainingPaise) : "—",
-          paymentId: latestPay?.razorpay_payment_id || params.get("payment_id") || "—",
-          orderId: latestPay?.razorpay_order_id || params.get("order_id") || "—"
-        });
-      } catch {
-        // Preserve query-param fallback if unauthenticated or offline.
-      }
-    }
-
-    void loadVerifiedState();
-  </script>
+  <script type="module" src="payment-status.js"></script>
 </body>
 </html>
