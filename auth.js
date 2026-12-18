@@ -5,6 +5,8 @@ const SITE_URL = "https://priyatamedits.in";
 const DASHBOARD_URL = `${SITE_URL}/dashboard.html`;
 const LOGIN_URL = `${SITE_URL}/login.html`;
 const LOGIN_NOTIFICATION_INTENT_KEY = "priyatam:login-notification-intent";
+const LOGIN_RETURN_KEY = "priyatam:post-login-return";
+const ALLOWED_RETURN_CATEGORIES = new Set(["client", "agency", "ai"]);
 const config = window.PRIYATAM_SUPABASE_CONFIG;
 const authMessage = document.getElementById("auth-message");
 const authTabs = document.getElementById("auth-tabs");
@@ -42,7 +44,7 @@ if (!config || config.url !== PROJECT_URL ||
   const configError = authMessage || document.getElementById("dashboard-error");
   if (authMessage) {
     showMessage(
-      "Authentication is not configured. Add the project's publishable key to the local config or GitHub Actions variable.",
+      "Authentication is not configured right now. Please try again shortly.",
       "error"
     );
   } else if (configError) {
@@ -107,6 +109,37 @@ function consumeLoginNotificationIntent() {
   }
 }
 
+function buildPortfolioReturnUrl(category) {
+  return category && ALLOWED_RETURN_CATEGORIES.has(category)
+    ? `${SITE_URL}/?category=${encodeURIComponent(category)}#work`
+    : `${SITE_URL}/#work`;
+}
+
+function syncReturnTargetFromLocation() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("next") !== "portfolio") return;
+    const rawCategory = params.get("category");
+    const safeCategory = ALLOWED_RETURN_CATEGORIES.has(rawCategory) ? rawCategory : "";
+    sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify({ next: "portfolio", category: safeCategory }));
+  } catch {
+    // Ignore storage errors and preserve default dashboard redirect.
+  }
+}
+
+function consumePostLoginReturnUrl() {
+  try {
+    const raw = sessionStorage.getItem(LOGIN_RETURN_KEY);
+    if (!raw) return null;
+    sessionStorage.removeItem(LOGIN_RETURN_KEY);
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.next !== "portfolio") return null;
+    return buildPortfolioReturnUrl(parsed.category);
+  } catch {
+    return null;
+  }
+}
+
 function setBusy(form, busy, busyLabel = "Please wait…") {
   const button = form.querySelector('button[type="submit"]');
   if (!button) return;
@@ -150,6 +183,7 @@ function setScreen(screen) {
 }
 
 if (forms.login) {
+  syncReturnTargetFromLocation();
   document.querySelectorAll("[data-screen]").forEach((button) => {
     button.addEventListener("click", () => setScreen(button.dataset.screen));
   });
@@ -311,7 +345,7 @@ if (forms.login) {
     if (session && !isRecoveryFlow &&
         (event === "INITIAL_SESSION" ||
           (event === "SIGNED_IN" && !passwordLoginPending))) {
-      window.location.replace(DASHBOARD_URL);
+      window.location.replace(consumePostLoginReturnUrl() || DASHBOARD_URL);
     }
   });
 
@@ -324,7 +358,7 @@ if (forms.login) {
         showMessage(error.message || "Could not check your session.", "error");
         return;
       }
-      if (data.session) window.location.replace(DASHBOARD_URL);
+      if (data.session) window.location.replace(consumePostLoginReturnUrl() || DASHBOARD_URL);
     }).catch((error) => {
       showMessage(error.message || "Could not check your session.", "error");
     });
@@ -357,8 +391,17 @@ if (dashboardLoading) {
       return;
     }
 
+    const postLoginReturnUrl = consumePostLoginReturnUrl();
     if (consumeLoginNotificationIntent()) {
-      void notifyLogin(user.id);
+      if (postLoginReturnUrl) {
+        await notifyLogin(user.id);
+      } else {
+        void notifyLogin(user.id);
+      }
+    }
+    if (postLoginReturnUrl) {
+      window.location.replace(postLoginReturnUrl);
+      return null;
     }
 
     const { data: profile, error } = await supabase

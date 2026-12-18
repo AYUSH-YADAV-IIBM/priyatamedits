@@ -78,10 +78,12 @@ if (menuBtn && mobileMenu) {
 
     function openMobileMenu() {
         mobileMenu.classList.add("open");
+        menuBtn.setAttribute("aria-expanded", "true");
     }
 
     function closeMobileMenu() {
         mobileMenu.classList.remove("open");
+        menuBtn.setAttribute("aria-expanded", "false");
     }
 
     menuBtn.addEventListener("click", function (event) {
@@ -188,6 +190,9 @@ const portfolioCategoryTitle =
 const portfolioCategoryDescription =
     document.getElementById("portfolioCategoryDescription");
 
+const portfolioCategoryCount =
+    document.getElementById("portfolioCategoryCount");
+
 const prevBtn =
     document.getElementById("prev");
 
@@ -216,6 +221,9 @@ function escapeHTML(value) {
 ========================================================= */
 
 function createPortfolioCard(video) {
+    if (video?.locked || (video?.visibility === "MEMBERS_ONLY" && !video?.signedUrl)) {
+        return createLockedPortfolioCard(video.category || currentCategory, video);
+    }
 
     const card =
         document.createElement("article");
@@ -286,16 +294,27 @@ function createPortfolioCard(video) {
    RENDER PORTFOLIO
 ========================================================= */
 
-let currentCategory = "client";
+let currentCategory = (() => {
+    try {
+        const param = new URLSearchParams(window.location.search).get("category");
+        return param && Object.prototype.hasOwnProperty.call(portfolioData, param)
+            ? param
+            : "client";
+    } catch {
+        return "client";
+    }
+})();
 let portfolioStatus = "loading";
+let portfolioViewerAuthenticated = false;
 let portfolioErrorMessage = "Published videos are temporarily unavailable.";
 
-window.showPublicPortfolio = function (videosByCategory) {
+window.showPublicPortfolio = function (videosByCategory, viewerAuthenticated = false) {
     Object.keys(portfolioData).forEach(category => {
         portfolioData[category].videos = Array.isArray(videosByCategory[category])
             ? videosByCategory[category]
             : [];
     });
+    portfolioViewerAuthenticated = Boolean(viewerAuthenticated);
     portfolioStatus = "ready";
     renderPortfolio(currentCategory);
 };
@@ -304,12 +323,135 @@ window.showPublicPortfolioUnavailable = function (message) {
     Object.values(portfolioData).forEach(category => {
         category.videos = [];
     });
+    portfolioViewerAuthenticated = false;
     portfolioErrorMessage = typeof message === "string" && message.trim()
         ? message
         : "Published videos are temporarily unavailable.";
     portfolioStatus = "error";
     renderPortfolio(currentCategory);
 };
+
+const membersLoginModal = document.getElementById("membersLoginModal");
+const membersLoginCard = document.getElementById("membersLoginCard");
+const membersLoginClose = document.getElementById("membersLoginClose");
+const membersLoginAction = document.getElementById("membersLoginAction");
+let membersLoginLastTrigger = null;
+
+function openMembersLoginPopup(category = currentCategory, trigger = null) {
+    if (!membersLoginModal || !membersLoginCard) return;
+    membersLoginLastTrigger = trigger || document.activeElement;
+    if (membersLoginAction) {
+        const safeCategory = Object.prototype.hasOwnProperty.call(portfolioData, category)
+            ? category
+            : "client";
+        membersLoginAction.href = `login.html?next=portfolio&category=${encodeURIComponent(safeCategory)}`;
+    }
+    membersLoginModal.hidden = false;
+    document.body.classList.add("members-modal-open");
+    requestAnimationFrame(() => {
+        membersLoginModal.classList.add("is-open");
+    });
+    membersLoginClose?.focus();
+}
+
+function closeMembersLoginPopup() {
+    if (!membersLoginModal || membersLoginModal.hidden) return;
+    membersLoginModal.classList.remove("is-open");
+    membersLoginModal.hidden = true;
+    document.body.classList.remove("members-modal-open");
+    if (membersLoginCard) {
+        membersLoginCard.style.transform = "";
+    }
+    if (membersLoginLastTrigger && typeof membersLoginLastTrigger.focus === "function") {
+        membersLoginLastTrigger.focus();
+    }
+    membersLoginLastTrigger = null;
+}
+
+if (membersLoginModal) {
+    membersLoginClose?.addEventListener("click", closeMembersLoginPopup);
+    membersLoginModal.addEventListener("click", (event) => {
+        if (event.target === membersLoginModal) {
+            closeMembersLoginPopup();
+        }
+    });
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && !membersLoginModal.hidden) {
+            closeMembersLoginPopup();
+        }
+    });
+    if (membersLoginCard && window.matchMedia && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        membersLoginCard.addEventListener("mousemove", (event) => {
+            if (window.innerWidth <= 768) return;
+            const rect = membersLoginCard.getBoundingClientRect();
+            const relX = (event.clientX - rect.left) / rect.width - 0.5;
+            const relY = (event.clientY - rect.top) / rect.height - 0.5;
+            membersLoginCard.style.transform =
+                `perspective(900px) rotateX(${(-relY * 5).toFixed(2)}deg) rotateY(${(relX * 5).toFixed(2)}deg)`;
+        });
+        membersLoginCard.addEventListener("mouseleave", () => {
+            membersLoginCard.style.transform = "";
+        });
+    }
+}
+
+function createLockedPortfolioCard(category, item = null) {
+    const card = document.createElement("article");
+    card.className = "card drive-card drive-card--locked";
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-label", "Members only video. Open login popup to watch.");
+    card.dataset.membersLockCard = "true";
+
+    const label = portfolioData[category]?.label || "MEMBERS SHOWCASE";
+    const title = item?.title || "Private Member Showcase";
+    const createdFor = item?.createdFor || "Registered Members";
+    const description = item?.description ||
+        "Exclusive client and member edits are available after signing in.";
+    card.innerHTML = `
+        <div class="drive-frame drive-frame--locked">
+            <span class="locked-frame-glow" aria-hidden="true"></span>
+            <div class="locked-frame-orb" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                    <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+                    <path d="M8 11V7.5a4 4 0 0 1 8 0V11"></path>
+                    <circle cx="12" cy="16" r="1.2" fill="currentColor" stroke="none"></circle>
+                </svg>
+            </div>
+            <span class="locked-frame-badge">🔒 MEMBERS ONLY</span>
+            <p class="locked-frame-hint">Click to unlock member showcase</p>
+        </div>
+
+        <div class="info">
+            <div class="portfolio-card-tags">
+                <span class="tag">${escapeHTML(label)}</span>
+                <span class="tag tag-members">Members Only</span>
+            </div>
+            <h3>${escapeHTML(title)}</h3>
+            <p>
+                <strong>Access:</strong> ${escapeHTML(createdFor)}
+            </p>
+            <p>
+                ${escapeHTML(description)}
+            </p>
+            <span class="drive-open drive-open--locked">
+                Login to Watch →
+            </span>
+        </div>
+    `;
+
+    const triggerPopup = (event) => {
+        event.preventDefault();
+        openMembersLoginPopup(category, card);
+    };
+    card.addEventListener("click", triggerPopup);
+    card.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+            triggerPopup(event);
+        }
+    });
+    return card;
+}
 
 function renderPortfolio(category = "client") {
 
@@ -321,6 +463,9 @@ function renderPortfolio(category = "client") {
     if (!data) return;
 
     currentCategory = category;
+    portfolioTabs.forEach(item => {
+        item.classList.toggle("active", item.dataset.category === category);
+    });
 
 
     if (portfolioCategoryLabel) {
@@ -346,6 +491,21 @@ function renderPortfolio(category = "client") {
 
     }
 
+    if (portfolioCategoryCount) {
+        if (portfolioStatus !== "ready") {
+            portfolioCategoryCount.textContent = "";
+        } else if (data.videos.length > 0) {
+            const count = data.videos.length;
+            portfolioCategoryCount.textContent = portfolioViewerAuthenticated
+                ? `${count} ${count === 1 ? "Video" : "Videos"}`
+                : `${count} Public · Members Vault`;
+        } else {
+            portfolioCategoryCount.textContent = portfolioViewerAuthenticated
+                ? "0 Videos"
+                : "Members Only Vault";
+        }
+    }
+
 
     slider.innerHTML = "";
 
@@ -364,15 +524,26 @@ function renderPortfolio(category = "client") {
     }
 
     if (!data.videos.length) {
-        slider.innerHTML = '<div class="portfolio-empty-state">No approved videos are available in this category yet.</div>';
+        if (!portfolioViewerAuthenticated) {
+            slider.appendChild(createLockedPortfolioCard(category));
+        } else {
+            slider.innerHTML = '<div class="portfolio-empty-state">No approved videos are available in this category yet.</div>';
+        }
         slider.scrollLeft = 0;
         updatePortfolioButtons();
         return;
     }
 
+    let hasLockedCard = false;
     data.videos.forEach(video => {
+        if (video?.locked || (video?.visibility === "MEMBERS_ONLY" && !video?.signedUrl)) {
+            hasLockedCard = true;
+        }
         slider.appendChild(createPortfolioCard(video));
     });
+    if (!portfolioViewerAuthenticated && !hasLockedCard) {
+        slider.appendChild(createLockedPortfolioCard(category));
+    }
 
 
     slider.scrollTo({
@@ -529,315 +700,307 @@ if (slider) {
    INITIAL PORTFOLIO
 ========================================================= */
 
-renderPortfolio("client");
+renderPortfolio(currentCategory);
+
+
+/* =========================================================
+   FOOTER YEAR
+========================================================= */
+
+const footerYearEl = document.getElementById("footerYear");
+if (footerYearEl) {
+    footerYearEl.textContent = String(new Date().getFullYear());
+}
 
 
 /* =========================================================
    FEEDBACK SYSTEM
 ========================================================= */
 
-const nameInput =
-    document.getElementById("name");
+const feedbackForm = document.getElementById("feedbackForm");
+const nameInput = document.getElementById("name");
+const emailInput = document.getElementById("feedbackEmail");
+const categorySelect = document.getElementById("feedbackCategory");
+const feedbackText = document.getElementById("text");
+const websiteHoneypot = document.getElementById("feedbackWebsite");
+const feedbackCharCount = document.getElementById("feedbackCharCount");
+const feedbackStatus = document.getElementById("feedbackStatus");
+const submitFeedback = document.getElementById("submit");
+const submitLabel = submitFeedback
+    ? submitFeedback.querySelector("[data-feedback-submit-label]")
+    : null;
+const reviews = document.getElementById("reviews");
+const stars = document.querySelectorAll(".star");
+const ratingLabel = document.getElementById("feedbackRatingLabel");
 
-const feedbackText =
-    document.getElementById("text");
-
-const submitFeedback =
-    document.getElementById("submit");
-
-const reviews =
-    document.getElementById("reviews");
-
-const stars =
-    document.querySelectorAll(".star");
-
-const FEEDBACK_KEY =
-    "priyatam_edits_feedback";
-
-
+const FEEDBACK_COOLDOWN_KEY = "priyatam_feedback_cooldown_until";
+const FEEDBACK_COOLDOWN_MS = 30000;
+const FEEDBACK_MIN_DWELL_MS = 1500;
+const feedbackLoadedAt = Date.now();
 let selectedRating = 5;
 
-
-/* =========================================================
-   STAR RATING
-========================================================= */
-
 function updateStars() {
-
     stars.forEach(star => {
-
-        const rating =
-            Number(star.dataset.r);
-
-        if (rating <= selectedRating) {
-
-            star.classList.add("active");
-
-        } else {
-
-            star.classList.remove("active");
-
-        }
-
+        const rating = Number(star.dataset.r);
+        const isActive = rating <= selectedRating;
+        star.classList.toggle("active", isActive);
+        star.setAttribute("aria-pressed", String(rating === selectedRating));
     });
-
+    if (ratingLabel) {
+        ratingLabel.textContent = `${selectedRating} / 5 ${selectedRating === 1 ? "star" : "stars"}`;
+    }
 }
 
-
 stars.forEach(star => {
-
     star.addEventListener("click", () => {
-
-        selectedRating =
-            Number(star.dataset.r);
-
+        selectedRating = Number(star.dataset.r) || 5;
         updateStars();
-
     });
-
 });
-
 
 updateStars();
 
-
-/* =========================================================
-   GET FEEDBACK user
-========================================================= */
-
-function getFeedback() {
-
-    try {
-
-        return JSON.parse(
-            localStorage.getItem(FEEDBACK_KEY)
-        ) || [];
-
-    } catch (error) {
-
-        return [];
-
-    }
-
+function updateFeedbackCharCount() {
+    if (!feedbackText || !feedbackCharCount) return;
+    const len = feedbackText.value.length;
+    feedbackCharCount.textContent = `${len} / 600`;
 }
 
-
-/* =========================================================
-   FEEDBACK SAVE!
-========================================================= */
-
-function saveFeedback(data) {
-
-    try {
-
-        localStorage.setItem(
-            FEEDBACK_KEY,
-            JSON.stringify(data)
-        );
-
-    } catch (error) {
-
-        console.error(
-            "Unable to save feedback.",
-            error
-        );
-
-    }
-
+if (feedbackText) {
+    feedbackText.addEventListener("input", updateFeedbackCharCount);
+    updateFeedbackCharCount();
 }
 
+function setFeedbackLoading(isLoading) {
+    if (!submitFeedback) return;
+    submitFeedback.disabled = isLoading;
+    submitFeedback.classList.toggle("is-loading", isLoading);
+    if (submitLabel) {
+        submitLabel.textContent = isLoading
+            ? "Submitting..."
+            : (submitFeedback.dataset.defaultLabel || "Submit Feedback →");
+    }
+}
 
-/* =========================================================
-   RENDER FEEDBACK
-========================================================= */
+function showFeedbackStatus(type, text, emailFallbackHref = "") {
+    if (!feedbackStatus) return;
+    feedbackStatus.dataset.state = type;
+    feedbackStatus.innerHTML = "";
+    const msgEl = document.createElement("p");
+    msgEl.textContent = text;
+    feedbackStatus.appendChild(msgEl);
 
-function renderFeedback() {
+    if (emailFallbackHref) {
+        const fallbackLink = document.createElement("a");
+        fallbackLink.className = "feedback-fallback-link";
+        fallbackLink.href = emailFallbackHref;
+        fallbackLink.textContent = "Send Feedback via Email →";
+        feedbackStatus.appendChild(fallbackLink);
+    }
 
+    feedbackStatus.hidden = false;
+}
+
+function clearFeedbackStatus() {
+    if (!feedbackStatus) return;
+    feedbackStatus.hidden = true;
+    feedbackStatus.innerHTML = "";
+    delete feedbackStatus.dataset.state;
+}
+
+function buildFeedbackEmailHref(payload) {
+    const subject = encodeURIComponent(`Website Feedback — ${payload.category}`);
+    const body = encodeURIComponent(
+        `Name: ${payload.name}\nEmail: ${payload.email}\nCategory: ${payload.category}\nRating: ${payload.rating}/5\n\nFeedback:\n${payload.message}`
+    );
+    return `mailto:Priyatamkumar84@gmail.com?subject=${subject}&body=${body}`;
+}
+
+function renderApprovedReviews(items) {
     if (!reviews) return;
+    const list = Array.isArray(items) ? items : [];
+    const headerHTML = `
+        <div class="reviews-head">
+            <span class="reviews-eyebrow">VERIFIED CLIENT REVIEWS</span>
+            <h3>Client Experiences</h3>
+        </div>
+    `;
 
-
-    const feedback =
-        getFeedback();
-
-
-    if (feedback.length === 0) {
-
+    if (list.length === 0) {
         reviews.innerHTML = `
-
+            ${headerHTML}
             <p class="none">
-
-                No reviews yet.
-                Be the first to share
-                your experience.
-
+                Verified client feedback will appear here once review publishing is enabled.
             </p>
-
         `;
-
         return;
-
     }
 
+    reviews.innerHTML = headerHTML;
+    list.forEach(item => {
+        const box = document.createElement("article");
+        box.className = "feedback-item";
+        const rating = Math.min(5, Math.max(1, Number(item.rating) || 5));
+        const category = item.category ? `<span class="feedback-item-category">${escapeHTML(item.category)}</span>` : "";
+        box.innerHTML = `
+            <div class="feedback-item-top">
+                <div class="feedback-name">${escapeHTML(item.name || "Client")}</div>
+                <div class="feedback-stars" aria-label="${rating} out of 5 stars">${"★".repeat(rating)}</div>
+            </div>
+            ${category}
+            <p>${escapeHTML(item.message || "")}</p>
+        `;
+        reviews.appendChild(box);
+    });
+}
 
-    reviews.innerHTML = "";
+async function submitFeedbackToBackend(payload) {
+    const cfg = window.PRIYATAM_SUPABASE_CONFIG;
+    if (!cfg || !cfg.url || !cfg.publishableKey) {
+        return { ok: false, reason: "config_missing" };
+    }
 
-
-    feedback
-        .slice()
-        .reverse()
-        .forEach(item => {
-
-            const box =
-                document.createElement("div");
-
-
-            box.className =
-                "feedback-item";
-
-
-            const rating =
-                Math.min(
-                    5,
-                    Math.max(
-                        1,
-                        Number(item.rating) || 5
-                    )
-                );
-
-
-            box.innerHTML = `
-
-                <div class="feedback-name">
-
-                    ${escapeHTML(item.name)}
-
-                </div>
-
-
-                <div class="feedback-stars">
-
-                    ${"★".repeat(rating)}
-
-                </div>
-
-
-                <p>
-
-                    ${escapeHTML(item.message)}
-
-                </p>
-
-            `;
-
-
-            reviews.appendChild(box);
-
+    const endpoint = `${cfg.url.replace(/\/+$/, "")}/functions/v1/submit-feedback`;
+    try {
+        const response = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "apikey": cfg.publishableKey,
+                "Authorization": `Bearer ${cfg.publishableKey}`
+            },
+            body: JSON.stringify(payload)
         });
 
-}
-
-
-/* =========================================================
-   SUBMIT FEEDBACK
-========================================================= */
-
-if (submitFeedback) {
-
-    submitFeedback.addEventListener(
-        "click",
-        () => {
-
-            const name =
-                nameInput
-                    ? nameInput.value.trim()
-                    : "";
-
-
-            const message =
-                feedbackText
-                    ? feedbackText.value.trim()
-                    : "";
-
-
-            if (!name) {
-
-                alert(
-                    "Please enter your name."
-                );
-
-                if (nameInput) {
-                    nameInput.focus();
-                }
-
-                return;
-
-            }
-
-
-            if (!message) {
-
-                alert(
-                    "Please write your feedback."
-                );
-
-                if (feedbackText) {
-                    feedbackText.focus();
-                }
-
-                return;
-
-            }
-
-
-            const feedback =
-                getFeedback();
-
-
-            feedback.push({
-
-                name: name,
-
-                message: message,
-
-                rating: selectedRating,
-
-                date:
-                    new Date().toISOString()
-
-            });
-
-
-            saveFeedback(feedback);
-
-            renderFeedback();
-
-
-            if (nameInput) {
-                nameInput.value = "";
-            }
-
-
-            if (feedbackText) {
-                feedbackText.value = "";
-            }
-
-
-            selectedRating = 5;
-
-            updateStars();
-
-
-            alert(
-                "Thank you for your feedback ❤️"
-            );
-
+        let body = null;
+        try {
+            body = await response.json();
+        } catch {
+            body = null;
         }
-    );
 
+        if (response.ok && body && body.saved === true) {
+            return { ok: true, body };
+        }
+
+        if (response.status === 404 || response.status === 501) {
+            return { ok: false, reason: "backend_not_deployed", status: response.status };
+        }
+
+        return {
+            ok: false,
+            reason: "server_error",
+            status: response.status,
+            message: body?.error || "Unable to submit feedback right now."
+        };
+    } catch {
+        return { ok: false, reason: "network_error" };
+    }
 }
 
+if (feedbackForm) {
+    feedbackForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        clearFeedbackStatus();
 
-renderFeedback();
+        if (websiteHoneypot && websiteHoneypot.value.trim() !== "") {
+            showFeedbackStatus("error", "Submission rejected by spam protection.");
+            return;
+        }
+
+        if (Date.now() - feedbackLoadedAt < FEEDBACK_MIN_DWELL_MS) {
+            showFeedbackStatus("error", "Please review your details before submitting.");
+            return;
+        }
+
+        try {
+            const cooldownUntil = Number(sessionStorage.getItem(FEEDBACK_COOLDOWN_KEY) || "0");
+            if (cooldownUntil > Date.now()) {
+                const waitSec = Math.ceil((cooldownUntil - Date.now()) / 1000);
+                showFeedbackStatus("info", `Please wait ${waitSec}s before sending another message.`);
+                return;
+            }
+        } catch {
+            // sessionStorage optional
+        }
+
+        const name = nameInput ? nameInput.value.trim() : "";
+        const email = emailInput ? emailInput.value.trim() : "";
+        const category = categorySelect ? categorySelect.value.trim() : "";
+        const message = feedbackText ? feedbackText.value.trim() : "";
+
+        if (name.length < 2 || name.length > 60) {
+            showFeedbackStatus("error", "Please enter your name (2 to 60 characters).");
+            if (nameInput) nameInput.focus();
+            return;
+        }
+
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+            showFeedbackStatus("error", "Please enter a valid email address.");
+            if (emailInput) emailInput.focus();
+            return;
+        }
+
+        if (!category) {
+            showFeedbackStatus("error", "Please choose a feedback category.");
+            if (categorySelect) categorySelect.focus();
+            return;
+        }
+
+        if (message.length < 10 || message.length > 600) {
+            showFeedbackStatus("error", "Please write at least 10 characters of feedback (max 600).");
+            if (feedbackText) feedbackText.focus();
+            return;
+        }
+
+        const payload = {
+            name,
+            email,
+            category,
+            rating: selectedRating,
+            message
+        };
+
+        setFeedbackLoading(true);
+        const result = await submitFeedbackToBackend(payload);
+        setFeedbackLoading(false);
+
+        if (result.ok) {
+            try {
+                sessionStorage.setItem(FEEDBACK_COOLDOWN_KEY, String(Date.now() + FEEDBACK_COOLDOWN_MS));
+            } catch {
+                // ignore storage errors
+            }
+            feedbackForm.reset();
+            selectedRating = 5;
+            updateStars();
+            updateFeedbackCharCount();
+            showFeedbackStatus("success", "Thank you. Your feedback has been submitted for review.");
+            if (Array.isArray(result.body?.reviews)) {
+                renderApprovedReviews(result.body.reviews);
+            }
+            return;
+        }
+
+        const mailtoHref = buildFeedbackEmailHref(payload);
+        if (result.reason === "backend_not_deployed" || result.reason === "config_missing") {
+            showFeedbackStatus(
+                "info",
+                "Online feedback submission is temporarily unavailable. You can send your feedback directly via email below.",
+                mailtoHref
+            );
+            return;
+        }
+
+        showFeedbackStatus(
+            "error",
+            `${result.message || "Feedback could not be submitted right now."} You can send it directly via email below instead.`,
+            mailtoHref
+        );
+    });
+}
+
+renderApprovedReviews([]);
 
 
 /* =========================================================
@@ -2829,209 +2992,6 @@ Thank you!`;
 
 });
 /* =========================================================
-   PRIYATAM EDITS — CINEMATIC INTRO CONTROLLER
-========================================================= */
-
-document.addEventListener("DOMContentLoaded", function () {
-
-    const intro =
-        document.getElementById("cinematicIntro");
-
-    const progress =
-        document.getElementById("introProgress");
-
-    const percent =
-        document.getElementById("introPercent");
-
-    if (!intro) return;
-
-
-    /* Prevent scrolling */
-
-    document.body.style.overflow = "hidden";
-
-
-    /* Percentage counter */
-
-    let value = 0;
-
-    const counter = setInterval(function () {
-
-        value += 2;
-
-        if (value > 100) {
-            value = 100;
-        }
-
-        if (percent) {
-            percent.textContent =
-                String(value).padStart(2, "0") + "%";
-        }
-
-        if (value >= 100) {
-            clearInterval(counter);
-        }
-
-    }, 48);
-
-
-    /* Finish intro */
-
-    setTimeout(function () {
-
-        intro.classList.add("intro-finished");
-
-        document.body.style.overflow = "";
-
-
-        /* Remove intro */
-
-        setTimeout(function () {
-
-            intro.remove();
-
-        }, 1100);
-
-    }, 4500);
-
-});
-/* =========================================================
-   PREMIUM CUSTOM CURSOR
-========================================================= */
-
-document.addEventListener("DOMContentLoaded", function () {
-
-    const cursor = document.querySelector(".custom-cursor");
-    const glow = document.querySelector(".cursor-glow");
-
-    if (!cursor || !glow || window.innerWidth <= 768) return;
-
-    let mouseX = window.innerWidth / 2;
-    let mouseY = window.innerHeight / 2;
-
-    let glowX = mouseX;
-    let glowY = mouseY;
-
-    document.addEventListener("mousemove", function (e) {
-
-        mouseX = e.clientX;
-        mouseY = e.clientY;
-
-        cursor.style.left = mouseX + "px";
-        cursor.style.top = mouseY + "px";
-    });
-
-    function animateGlow() {
-
-        glowX += (mouseX - glowX) * 0.12;
-        glowY += (mouseY - glowY) * 0.12;
-
-        glow.style.left = glowX + "px";
-        glow.style.top = glowY + "px";
-
-        requestAnimationFrame(animateGlow);
-    }
-
-    animateGlow();
-
-    const hoverElements = document.querySelectorAll(
-        "a, button, .price, .portfolio-card, .service-card, .chatbot-btn"
-    );
-
-    hoverElements.forEach(function (element) {
-
-        element.addEventListener("mouseenter", function () {
-            document.body.classList.add("cursor-hover");
-        });
-
-        element.addEventListener("mouseleave", function () {
-            document.body.classList.remove("cursor-hover");
-        });
-
-    });
-
-});
-/* =========================================================
-   MAGNETIC BUTTON EFFECT
-========================================================= */
-
-document.addEventListener("DOMContentLoaded", function () {
-
-    if (window.innerWidth <= 768) return;
-
-    const magneticButtons = document.querySelectorAll(
-        ".btn, .chatbot-btn"
-    );
-
-    magneticButtons.forEach(function (button) {
-
-        button.addEventListener("mousemove", function (event) {
-
-            const rect = button.getBoundingClientRect();
-
-            const x = event.clientX - rect.left - rect.width / 2;
-            const y = event.clientY - rect.top - rect.height / 2;
-
-            const moveX = x * 0.18;
-            const moveY = y * 0.18;
-
-            button.style.transform =
-                `translate(${moveX}px, ${moveY}px)`;
-        });
-
-        button.addEventListener("mouseleave", function () {
-
-            button.style.transform = "translate(0, 0)";
-        });
-
-    });
-
-});
-/* =========================================================
-   PORTFOLIO 3D TILT
-========================================================= */
-
-document.addEventListener("DOMContentLoaded", function () {
-
-    if (window.innerWidth <= 768) return;
-
-    const cards = document.querySelectorAll(".portfolio-card");
-
-    cards.forEach(function (card) {
-
-        card.addEventListener("mousemove", function (event) {
-
-            const rect = card.getBoundingClientRect();
-
-            const x = event.clientX - rect.left;
-            const y = event.clientY - rect.top;
-
-            const centerX = rect.width / 2;
-            const centerY = rect.height / 2;
-
-            const rotateY =
-                ((x - centerX) / centerX) * 7;
-
-            const rotateX =
-                ((centerY - y) / centerY) * 6;
-
-            card.style.transform =
-                `perspective(900px)
-                 rotateX(${rotateX}deg)
-                 rotateY(${rotateY}deg)
-                 translateY(-5px)`;
-        });
-
-        card.addEventListener("mouseleave", function () {
-
-            card.style.transform =
-                "perspective(900px) rotateX(0deg) rotateY(0deg) translateY(0)";
-        });
-
-    });
-
-});
-/* =========================================================
    BEFORE / AFTER SLIDER FUNCTION
 ========================================================= */
 
@@ -3103,19 +3063,188 @@ document.addEventListener("DOMContentLoaded", function () {
 
     caseCards.forEach((card, index) => {
 
-        card.style.transitionDelay = `${index * 100}ms`;
+        card.style.transitionDelay = `${Math.min(index * 45, 180)}ms`;
 
         caseObserver.observe(card);
 
     });
 
 });
-document.querySelectorAll(".case-card").forEach(card => {
-    card.addEventListener("mouseenter", () => {
-        card.style.boxShadow = "0 10px 30px #d4af3722";
+
+/* =========================================================
+   MOBILE UNIFIED PROJECT SHOWCASE CARD (<= 768px)
+========================================================= */
+
+document.addEventListener("DOMContentLoaded", function () {
+    const caseGrid = document.querySelector("#case-studies .case-grid");
+    if (!caseGrid) return;
+
+    const desktopNodes = Array.from(caseGrid.querySelectorAll(".case-card"));
+    if (desktopNodes.length === 0) return;
+
+    const projects = desktopNodes.map((node, idx) => {
+        const details = node.querySelectorAll(".case-detail");
+        const linkEl = node.querySelector(".case-link");
+        return {
+            number: (node.querySelector(".case-number")?.textContent || `PROJECT ${String(idx + 1).padStart(2, "0")}`).trim(),
+            tag: (node.querySelector(".case-tag")?.textContent || "").trim(),
+            title: (node.querySelector("h3")?.textContent || "").trim(),
+            subtitle: (node.querySelector(".case-subtitle")?.textContent || "").trim(),
+            goalTitle: (details[0]?.querySelector("strong")?.textContent || "THE GOAL").trim(),
+            goalText: (details[0]?.querySelector("p")?.textContent || "").trim(),
+            editTitle: (details[1]?.querySelector("strong")?.textContent || "THE EDIT").trim(),
+            editText: (details[1]?.querySelector("p")?.textContent || "").trim(),
+            linkHref: linkEl?.getAttribute("href") || "#work",
+            linkText: (linkEl?.textContent || "Explore Portfolio →").trim()
+        };
     });
 
-    card.addEventListener("mouseleave", () => {
-        card.style.boxShadow = "none";
-    });
+    const mobileQuery = window.matchMedia("(max-width: 768px)");
+    let activeIndex = 0;
+    let unifiedCard = null;
+    let touchStartX = 0;
+    let touchStartY = 0;
+
+    function buildUnifiedCard() {
+        const article = document.createElement("article");
+        article.className = "case-card case-visible case-mobile-unified";
+        article.id = "mobileUnifiedCaseCard";
+        article.setAttribute("aria-live", "polite");
+
+        const dotsHtml = projects.map((_, idx) =>
+            `<button type="button" class="case-mobile-dot" data-case-dot="${idx}" aria-label="View project ${idx + 1}" aria-pressed="false"></button>`
+        ).join("");
+
+        article.innerHTML = `
+            <div class="case-mobile-top">
+                <div class="case-number" id="mobileCaseNumber"></div>
+                <span class="case-mobile-counter" id="mobileCaseCounter"></span>
+            </div>
+            <div class="case-content">
+                <span class="case-tag" id="mobileCaseTag"></span>
+                <h3 id="mobileCaseTitle"></h3>
+                <p class="case-subtitle" id="mobileCaseSubtitle"></p>
+                <div class="case-detail">
+                    <strong id="mobileCaseGoalTitle"></strong>
+                    <p id="mobileCaseGoalText"></p>
+                </div>
+                <div class="case-detail">
+                    <strong id="mobileCaseEditTitle"></strong>
+                    <p id="mobileCaseEditText"></p>
+                </div>
+                <a class="case-link" id="mobileCaseLink" href="#work"></a>
+            </div>
+            <div class="case-mobile-controls">
+                <button type="button" class="case-mobile-btn" id="mobileCasePrev" aria-label="Previous project">←</button>
+                <div class="case-mobile-dots" id="mobileCaseDots" role="group" aria-label="Project selector">
+                    ${dotsHtml}
+                </div>
+                <button type="button" class="case-mobile-btn" id="mobileCaseNext" aria-label="Next project">→</button>
+            </div>
+        `;
+
+        const prevBtn = article.querySelector("#mobileCasePrev");
+        const nextBtn = article.querySelector("#mobileCaseNext");
+        const dotBtns = article.querySelectorAll("[data-case-dot]");
+
+        prevBtn.addEventListener("click", () => {
+            if (activeIndex > 0) {
+                activeIndex -= 1;
+                renderUnifiedProject();
+            }
+        });
+
+        nextBtn.addEventListener("click", () => {
+            if (activeIndex < projects.length - 1) {
+                activeIndex += 1;
+                renderUnifiedProject();
+            }
+        });
+
+        dotBtns.forEach((dot) => {
+            dot.addEventListener("click", () => {
+                const idx = Number(dot.dataset.caseDot);
+                if (!Number.isNaN(idx) && idx >= 0 && idx < projects.length) {
+                    activeIndex = idx;
+                    renderUnifiedProject();
+                }
+            });
+        });
+
+        article.addEventListener("touchstart", (event) => {
+            const touch = event.changedTouches?.[0];
+            if (!touch) return;
+            touchStartX = touch.clientX;
+            touchStartY = touch.clientY;
+        }, { passive: true });
+
+        article.addEventListener("touchend", (event) => {
+            const touch = event.changedTouches?.[0];
+            if (!touch) return;
+            const deltaX = touch.clientX - touchStartX;
+            const deltaY = touch.clientY - touchStartY;
+            if (Math.abs(deltaX) < 40 || Math.abs(deltaX) < Math.abs(deltaY)) return;
+            if (deltaX < 0 && activeIndex < projects.length - 1) {
+                activeIndex += 1;
+                renderUnifiedProject();
+            } else if (deltaX > 0 && activeIndex > 0) {
+                activeIndex -= 1;
+                renderUnifiedProject();
+            }
+        }, { passive: true });
+
+        return article;
+    }
+
+    function renderUnifiedProject() {
+        if (!unifiedCard) return;
+        const p = projects[activeIndex];
+        const totalStr = String(projects.length).padStart(2, "0");
+        const currStr = String(activeIndex + 1).padStart(2, "0");
+
+        unifiedCard.querySelector("#mobileCaseNumber").textContent = p.number;
+        unifiedCard.querySelector("#mobileCaseCounter").textContent = `${currStr} / ${totalStr}`;
+        unifiedCard.querySelector("#mobileCaseTag").textContent = p.tag;
+        unifiedCard.querySelector("#mobileCaseTitle").textContent = p.title;
+        unifiedCard.querySelector("#mobileCaseSubtitle").textContent = p.subtitle;
+        unifiedCard.querySelector("#mobileCaseGoalTitle").textContent = p.goalTitle;
+        unifiedCard.querySelector("#mobileCaseGoalText").textContent = p.goalText;
+        unifiedCard.querySelector("#mobileCaseEditTitle").textContent = p.editTitle;
+        unifiedCard.querySelector("#mobileCaseEditText").textContent = p.editText;
+
+        const link = unifiedCard.querySelector("#mobileCaseLink");
+        link.setAttribute("href", p.linkHref);
+        link.textContent = p.linkText;
+
+        unifiedCard.querySelector("#mobileCasePrev").disabled = activeIndex === 0;
+        unifiedCard.querySelector("#mobileCaseNext").disabled = activeIndex === projects.length - 1;
+
+        unifiedCard.querySelectorAll("[data-case-dot]").forEach((dot, idx) => {
+            const isActive = idx === activeIndex;
+            dot.classList.toggle("is-active", isActive);
+            dot.setAttribute("aria-pressed", String(isActive));
+        });
+    }
+
+    function applyShowcaseLayout() {
+        if (mobileQuery.matches) {
+            if (!unifiedCard) {
+                unifiedCard = buildUnifiedCard();
+            }
+            caseGrid.classList.add("case-grid--mobile-unified");
+            caseGrid.replaceChildren(unifiedCard);
+            renderUnifiedProject();
+        } else {
+            caseGrid.classList.remove("case-grid--mobile-unified");
+            desktopNodes.forEach((node) => node.classList.add("case-visible"));
+            caseGrid.replaceChildren(...desktopNodes);
+        }
+    }
+
+    applyShowcaseLayout();
+    if (typeof mobileQuery.addEventListener === "function") {
+        mobileQuery.addEventListener("change", applyShowcaseLayout);
+    } else if (typeof mobileQuery.addListener === "function") {
+        mobileQuery.addListener(applyShowcaseLayout);
+    }
 });

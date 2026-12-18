@@ -147,7 +147,7 @@ import { getPortalClient } from "./portal-core.js";
         });
       }
 
-      window.showPublicPortfolio(grouped);
+      window.showPublicPortfolio(grouped, allowMembersOnly);
     } catch (error) {
       if (requestId !== loadSequenceId) return;
       window.showPublicPortfolioUnavailable?.();

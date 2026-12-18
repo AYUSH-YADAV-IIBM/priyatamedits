@@ -1,21 +1,22 @@
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap");
-
 :root {
   color-scheme: dark;
-  --portal-bg: #080808;
-  --portal-surface: #111111;
-  --portal-surface-raised: #171717;
-  --portal-surface-soft: #1d1d1d;
-  --portal-border: rgba(255, 255, 255, 0.085);
-  --portal-border-strong: rgba(212, 175, 55, 0.28);
-  --portal-text: #f5f2ea;
-  --portal-muted: #9c9a94;
-  --portal-gold: #d4af37;
-  --portal-gold-soft: rgba(212,  175, 55, 0.12);
-  --portal-green: #8bd1a2;
-  --portal-red: #ef8f86;
-  --portal-blue: #8fb8df;
-  font-family: "DM Sans", sans-serif;
+  --portal-bg: var(--bg-primary, #101820);
+  --portal-surface: var(--bg-secondary, #192630);
+  --portal-surface-raised: var(--bg-card, #243746);
+  --portal-surface-soft: var(--bg-elevated, #2B3C49);
+  --portal-border: var(--border-gold, rgba(198, 166, 107, 0.20));
+  --portal-border-strong: var(--border-gold-strong, rgba(198, 166, 107, 0.42));
+  --portal-heading: var(--text-heading, #F4F0E8);
+  --portal-text: var(--text-primary, #D0D5D8);
+  --portal-muted: var(--text-secondary, #AAB4BC);
+  --portal-subtle: var(--text-muted, #84919A);
+  --portal-gold: var(--accent-gold, #C6A66B);
+  --portal-gold-hover: var(--accent-gold-hover, #D5B77F);
+  --portal-gold-soft: var(--accent-gold-soft, rgba(198, 166, 107, 0.14));
+  --portal-green: var(--status-success, #7DC99A);
+  --portal-red: var(--status-danger, #E68A82);
+  --portal-blue: var(--status-info, #85B3DC);
+  font-family: var(--font-sans, "DM Sans", sans-serif);
   background: var(--portal-bg);
   color: var(--portal-text);
 }
@@ -24,12 +25,16 @@
   box-sizing: border-box;
 }
 
+picture {
+  display: contents;
+}
+
 body.portal-page {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
   background:
-    radial-gradient(ellipse at 74% -14%, rgba(212, 175, 55, 0.085), transparent 34rem),
+    radial-gradient(ellipse at 74% -14%, rgba(198, 166, 107, 0.07), transparent 34rem),
     var(--portal-bg);
   color: var(--portal-text);
   font-size: 15px;
@@ -83,7 +88,7 @@ a {
   padding: 12px 16px;
   border-radius: 8px;
   background: var(--portal-gold);
-  color: #080808;
+  color: var(--bg-primary, #101820);
   font-weight: 700;
 }
 
@@ -102,7 +107,7 @@ a {
   height: 100vh;
   padding: 27px 15px 20px;
   border-right: 1px solid var(--portal-border);
-  background: rgba(9, 9, 9, 0.96);
+  background: var(--portal-surface);
 }
 
 .portal-brand {
@@ -153,7 +158,7 @@ a {
   border: 1px solid transparent;
   border-radius: 9px;
   background: transparent;
-  color: #aaa8a1;
+  color: var(--portal-muted);
   text-align: left;
   text-decoration: none;
   cursor: pointer;
@@ -162,7 +167,7 @@ a {
 
 .nav-item > span:first-child {
   width: 17px;
-  color: #827e72;
+  color: var(--portal-subtle);
   font-size: 17px;
   text-align: center;
 }
@@ -170,7 +175,7 @@ a {
 .nav-item:hover,
 .nav-item:focus-visible {
   border-color: var(--portal-border);
-  background: rgba(255, 255, 255, 0.045);
+  background: var(--portal-surface-soft);
   color: var(--portal-text);
   outline: none;
 }
@@ -194,7 +199,7 @@ a {
   padding: 0 5px;
   border-radius: 99px;
   background: var(--portal-gold);
-  color: #15120a;
+  color: var(--bg-primary, #101820);
   font-size: 11px;
   font-weight: 800;
 }
@@ -207,7 +212,7 @@ a {
 
 .sidebar-caption {
   margin: 18px 10px 0;
-  color: #67655f;
+  color: var(--portal-subtle);
   font-size: 11px;
 }
 
@@ -333,9 +338,9 @@ a {
 .metric-card,
 .content-panel {
   border: 1px solid var(--portal-border);
-  border-radius: 13px;
-  background: linear-gradient(145deg, rgba(23, 23, 23, 0.92), rgba(15, 15, 15, 0.98));
-  box-shadow: 0 16px 50px rgba(0, 0, 0, 0.12);
+  border-radius: 14px;
+  background: var(--portal-surface-raised);
+  box-shadow: var(--shadow-card, 0 16px 38px rgba(5, 10, 15, 0.32));
 }
 
 .metric-card {
@@ -345,7 +350,7 @@ a {
 
 .metric-card > span {
   display: block;
-  color: #b7b4ac;
+  color: var(--portal-muted);
   font-size: 12px;
 }
 
@@ -403,7 +408,7 @@ a {
   grid-template-columns: minmax(100px, 150px) minmax(70px, 1fr) 28px;
   align-items: center;
   gap: 13px;
-  color: #bdb9b0;
+  color: var(--portal-muted);
   font-size: 11px;
 }
 
@@ -417,7 +422,7 @@ a {
   height: 7px;
   overflow: hidden;
   border-radius: 99px;
-  background: #292929;
+  background: var(--portal-surface);
 }
 
 .chart-track span {
@@ -425,7 +430,7 @@ a {
   height: 100%;
   min-width: 2px;
   border-radius: inherit;
-  background: linear-gradient(90deg, #90721e, var(--portal-gold));
+  background: var(--portal-gold);
 }
 
 .table-wrap {
@@ -447,7 +452,7 @@ td {
 }
 
 th {
-  color: #85827b;
+  color: var(--portal-subtle);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.11em;
@@ -456,7 +461,7 @@ th {
 }
 
 td {
-  color: #d1cec6;
+  color: var(--portal-text);
   font-size: 12px;
 }
 
@@ -500,7 +505,7 @@ tbody tr:last-child td {
   margin-top: 6px;
   overflow: hidden;
   border-radius: 99px;
-  background: #292929;
+  background: var(--portal-surface);
 }
 
 .mini-progress span {
@@ -557,11 +562,11 @@ tbody tr:last-child td {
 
 .button-primary {
   background: var(--portal-gold);
-  color: #15120a;
+  color: var(--bg-primary, #101820);
 }
 
 .button-primary:hover:not(:disabled) {
-  background: #e4c65e;
+  background: var(--portal-gold-hover);
 }
 
 .button-quiet {
@@ -583,11 +588,11 @@ tbody tr:last-child td {
 .role-badge {
   display: inline-flex;
   align-items: center;
-  padding: 5px 8px;
+  padding: 5px 9px;
   border: 1px solid var(--portal-border);
   border-radius: 99px;
-  background: rgba(255, 255, 255, 0.035);
-  color: #c6c2b8;
+  background: var(--portal-surface);
+  color: var(--portal-text);
   font-size: 10px;
   font-weight: 650;
   white-space: nowrap;
@@ -595,15 +600,15 @@ tbody tr:last-child td {
 
 .status-badge.status-completed,
 .status-badge.status-accepted {
-  border-color: rgba(139, 209, 162, 0.25);
-  background: rgba(139, 209, 162, 0.09);
+  border-color: rgba(125, 201, 154, 0.28);
+  background: rgba(125, 201, 154, 0.11);
   color: var(--portal-green);
 }
 
 .status-badge.status-pending,
 .status-badge.status-review,
 .status-badge.status-planned {
-  border-color: rgba(212, 175, 55, 0.25);
+  border-color: var(--border-gold, rgba(198, 166, 107, 0.28));
   background: var(--portal-gold-soft);
   color: var(--portal-gold);
 }
@@ -611,19 +616,19 @@ tbody tr:last-child td {
 .status-badge.status-declined,
 .status-badge.status-cancelled,
 .status-badge.status-on_hold {
-  border-color: rgba(239, 143, 134, 0.22);
-  background: rgba(239, 143, 134, 0.08);
+  border-color: rgba(230, 138, 130, 0.26);
+  background: rgba(230, 138, 130, 0.10);
   color: var(--portal-red);
 }
 
 .status-badge.status-in_progress {
-  border-color: rgba(143, 184, 223, 0.24);
-  background: rgba(143, 184, 223, 0.09);
+  border-color: rgba(133, 179, 220, 0.28);
+  background: rgba(133, 179, 220, 0.11);
   color: var(--portal-blue);
 }
 
 .status-badge.status-members_only {
-  border-color: rgba(212, 175, 55, 0.35);
+  border-color: var(--portal-border-strong);
   background: var(--portal-gold-soft);
   color: var(--portal-gold);
 }
@@ -693,25 +698,26 @@ textarea {
   width: 100%;
   min-height: 42px;
   padding: 10px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--portal-border);
   border-radius: 8px;
   outline: none;
-  background: #0c0c0c;
+  background: var(--portal-surface);
   color: var(--portal-text);
-  font-size: 12px;
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  font-size: 12.5px;
+  transition: border-color 140ms ease, box-shadow 140ms ease, background 140ms ease;
 }
 
 input:focus,
 select:focus,
 textarea:focus {
-  border-color: rgba(212, 175, 55, 0.7);
-  box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.11);
+  background: var(--portal-bg);
+  border-color: var(--portal-gold);
+  box-shadow: 0 0 0 3px rgba(198, 166, 107, 0.16);
 }
 
 input::placeholder,
 textarea::placeholder {
-  color: #706e68;
+  color: var(--portal-subtle);
 }
 
 textarea {
@@ -731,8 +737,8 @@ select {
 
 .portal-form label {
   margin-top: 4px;
-  color: #d6d2c8;
-  font-size: 11px;
+  color: var(--portal-text);
+  font-size: 11.5px;
   font-weight: 600;
 }
 
@@ -838,14 +844,14 @@ select {
   overflow: hidden;
   border: 1px solid var(--portal-border);
   border-radius: 12px;
-  background: linear-gradient(150deg, #171717, #101010);
+  background: var(--portal-surface-raised);
 }
 
 .client-editing-video-card video {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;
-  background: #000;
+  background: var(--portal-bg);
   object-fit: contain;
 }
 
@@ -855,7 +861,7 @@ select {
   place-items: center;
   padding: 16px;
   color: var(--portal-muted);
-  background: #000;
+  background: var(--portal-surface);
   font-size: 12px;
 }
 
@@ -884,7 +890,7 @@ select {
   padding: 19px;
   border: 1px solid var(--portal-border);
   border-radius: 12px;
-  background: linear-gradient(150deg, #171717, #101010);
+  background: var(--portal-surface-raised);
 }
 
 .project-card h3 {
@@ -912,14 +918,14 @@ select {
   margin: 14px 0 8px;
   overflow: hidden;
   border-radius: 99px;
-  background: #292929;
+  background: var(--portal-surface);
 }
 
 .progress-track span {
   display: block;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #a98828, var(--portal-gold));
+  background: var(--portal-gold);
 }
 
 .progress-caption {
@@ -968,7 +974,7 @@ select {
 .message-panel > label {
   display: block;
   margin-bottom: 8px;
-  color: #d6d2c8;
+  color: var(--portal-text);
   font-size: 11px;
 }
 
@@ -983,7 +989,7 @@ select {
   overflow: auto;
   border: 1px solid var(--portal-border);
   border-radius: 9px;
-  background: rgba(0, 0, 0, 0.2);
+  background: var(--portal-surface);
 }
 
 .message-bubble {
@@ -1003,7 +1009,7 @@ select {
 
 .message-bubble p {
   margin: 0;
-  color: #e4e0d7;
+  color: var(--portal-text);
   font-size: 12px;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -1079,18 +1085,18 @@ select {
   padding: 14px 16px;
   border: 1px solid var(--portal-border);
   border-radius: 10px;
-  background: var(--portal-surface);
-  color: #d6d2c8;
+  background: var(--portal-surface-raised);
+  color: var(--portal-text);
   font-size: 12px;
 }
 
 .portal-alert-error {
-  border-color: rgba(239, 143, 134, 0.3);
-  color: #f0aaa3;
+  border-color: rgba(230, 138, 130, 0.32);
+  color: #f3b5af;
 }
 
 .portal-alert-success {
-  border-color: rgba(139, 209, 162, 0.28);
+  border-color: rgba(125, 201, 154, 0.3);
   color: var(--portal-green);
 }
 
@@ -1105,7 +1111,7 @@ select {
 .loading-spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid rgba(212, 175, 55, 0.25);
+  border: 2px solid rgba(198, 166, 107, 0.25);
   border-top-color: var(--portal-gold);
   border-radius: 50%;
   animation: portal-spin 700ms linear infinite;
@@ -1122,15 +1128,15 @@ select {
   padding: 25px;
   overflow: auto;
   border: 1px solid var(--portal-border-strong);
-  border-radius: 15px;
-  background: #121212;
+  border-radius: 16px;
+  background: var(--portal-surface-raised);
   color: var(--portal-text);
-  box-shadow: 0 28px 100px rgba(0, 0, 0, 0.75);
+  box-shadow: var(--shadow-elevated, 0 24px 56px rgba(5, 10, 15, 0.48));
 }
 
 .portal-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.76);
-  backdrop-filter: blur(5px);
+  background: rgba(16, 24, 32, 0.78);
+  backdrop-filter: blur(6px);
 }
 
 .portal-dialog h2 {
@@ -1172,7 +1178,7 @@ select {
   padding: 14px;
   border: 1px solid var(--portal-border);
   border-radius: 12px;
-  background: rgba(8, 8, 8, 0.85);
+  background: var(--portal-surface);
 }
 
 .portfolio-preview-panel[hidden] {
@@ -1192,7 +1198,7 @@ select {
   max-height: 280px;
   aspect-ratio: 16 / 9;
   border-radius: 10px;
-  background: #000;
+  background: var(--portal-bg);
   object-fit: contain;
 }
 
@@ -1262,7 +1268,7 @@ select {
     height: 61px;
     padding: 0 18px;
     border-bottom: 1px solid var(--portal-border);
-    background: rgba(8, 8, 8, 0.96);
+    background: var(--portal-surface);
     backdrop-filter: blur(12px);
   }
 
@@ -1415,6 +1421,15 @@ select {
   .account-chip small {
     max-width: 145px;
   }
+}
+
+.portal-brand,
+.portal-topbar h1,
+.section-heading h2,
+.panel-heading h3,
+.metric-card strong,
+.portal-dialog h2 {
+  color: var(--portal-heading);
 }
 
 @media (prefers-reduced-motion: reduce) {
