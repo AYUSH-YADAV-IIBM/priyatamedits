@@ -8792,10 +8792,9 @@ h3 {
     bottom: 92px;
     width: auto;
     height: auto;
-    max-width: calc(100vw - 32px);
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 0;
     z-index: 999990;
     opacity: 1;
     visibility: visible;
@@ -8818,22 +8817,37 @@ h3 {
 }
 
 .whatsapp-tooltip {
-    position: static;
+    position: absolute;
+    right: calc(100% + 12px);
+    top: 50%;
     display: inline-flex;
     align-items: center;
     padding: 9px 14px;
     white-space: nowrap;
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    transform: none;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transform: translateY(-50%) translateX(8px);
     line-height: 1.2;
+    transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease, border-color 0.2s ease;
 }
 
-.floating-whatsapp:hover .whatsapp-tooltip {
-    opacity: 1;
-    transform: translateX(-2px);
-    border-color: #D5B77F;
+@media (min-width: 768px) and (hover: hover) {
+    .floating-whatsapp:hover .whatsapp-tooltip,
+    .floating-whatsapp:focus-visible .whatsapp-tooltip {
+        opacity: 1;
+        visibility: visible;
+        transform: translateY(-50%) translateX(0);
+        border-color: #D5B77F;
+    }
+}
+
+@media (hover: none) {
+    .whatsapp-tooltip {
+        display: none !important;
+        opacity: 0 !important;
+        visibility: hidden !important;
+    }
 }
 
 @media (max-width: 1024px) {
@@ -8891,8 +8905,7 @@ h3 {
         bottom: 72px;
         width: auto;
         height: auto;
-        max-width: calc(100vw - 24px);
-        gap: 8px;
+        gap: 0;
         z-index: 999990;
     }
 
@@ -8908,12 +8921,10 @@ h3 {
     }
 
     .whatsapp-tooltip {
-        display: inline-flex;
-        opacity: 1;
-        visibility: visible;
-        pointer-events: auto;
-        font-size: 11px;
-        padding: 7px 11px;
+        display: none !important;
+        opacity: 0 !important;
+        visibility: hidden !important;
+        pointer-events: none;
     }
 
     #chatbotBtn,
@@ -9139,6 +9150,39 @@ picture {
     font-size: 21px;
     font-weight: 700;
     color: var(--text-heading);
+}
+
+.case-tag-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.case-visibility-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(232, 227, 217, 0.24);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.case-unlock-btn {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.case-studies .portfolio-empty-state {
+    grid-column: 1 / -1;
 }
 
 /* =========================================================

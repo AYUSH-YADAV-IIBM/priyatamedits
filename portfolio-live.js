@@ -104,6 +104,7 @@ import { escapeHTML, getPortalClient } from "./portal-core.js";
 
       const allowMembersOnly = Boolean(accessToken && result.viewerAuthenticated === true);
       const grouped = { client: [], agency: [], ai: [] };
+      const orderedVideos = [];
       for (const item of result.videos) {
         const visibility = item?.visibility === "MEMBERS_ONLY"
           ? "MEMBERS_ONLY"
@@ -138,18 +139,22 @@ import { escapeHTML, getPortalClient } from "./portal-core.js";
           throw new Error("The public portfolio response contains an unauthorized URL.");
         }
 
-        grouped[item.category].push({
+        const entry = {
           title: item.title,
+          category: item.category,
           type: categoryLabels[item.category],
           createdFor: item.createdFor,
           description: item.description,
           visibility,
+          displayOrder: Number.isSafeInteger(item.displayOrder) ? item.displayOrder : 0,
           mimeType: item.mimeType,
           signedUrl: signedUrl.href
-        });
+        };
+        grouped[item.category].push(entry);
+        orderedVideos.push(entry);
       }
 
-      window.showPublicPortfolio(grouped, allowMembersOnly);
+      window.showPublicPortfolio(grouped, allowMembersOnly, orderedVideos);
     } catch (error) {
       if (requestId !== loadSequenceId) return;
       window.showPublicPortfolioUnavailable?.();

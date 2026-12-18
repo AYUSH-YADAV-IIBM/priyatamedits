@@ -311,28 +311,37 @@ let currentCategory = (() => {
 let portfolioStatus = "loading";
 let portfolioViewerAuthenticated = false;
 let portfolioErrorMessage = "Published videos are temporarily unavailable.";
+let caseStudiesItems = [];
 
-window.showPublicPortfolio = function (videosByCategory, viewerAuthenticated = false) {
+window.showPublicPortfolio = function (videosByCategory, viewerAuthenticated = false, orderedVideos = null) {
     Object.keys(portfolioData).forEach(category => {
         portfolioData[category].videos = Array.isArray(videosByCategory[category])
             ? videosByCategory[category]
             : [];
     });
     portfolioViewerAuthenticated = Boolean(viewerAuthenticated);
+    caseStudiesItems = Array.isArray(orderedVideos)
+        ? orderedVideos
+        : Object.keys(portfolioData).flatMap(category =>
+            (portfolioData[category]?.videos || []).map(video => ({ ...video, category }))
+        );
     portfolioStatus = "ready";
     renderPortfolio(currentCategory);
+    window.updateCaseStudiesShowcase?.();
 };
 
 window.showPublicPortfolioUnavailable = function (message) {
     Object.values(portfolioData).forEach(category => {
         category.videos = [];
     });
+    caseStudiesItems = [];
     portfolioViewerAuthenticated = false;
     portfolioErrorMessage = typeof message === "string" && message.trim()
         ? message
         : "Published videos are temporarily unavailable.";
     portfolioStatus = "error";
     renderPortfolio(currentCategory);
+    window.updateCaseStudiesShowcase?.();
 };
 
 const membersLoginModal = document.getElementById("membersLoginModal");
@@ -2101,106 +2110,173 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 
 /* =====================================
-   PROJECT CASE STUDIES - SCROLL REVEAL
+   PORTFOLIO-BACKED PROJECT SHOWCASE
+   (DESKTOP GRID + MOBILE UNIFIED CARD)
 ===================================== */
 
-document.addEventListener("DOMContentLoaded", function () {
-
-    const caseCards = document.querySelectorAll(".case-card");
-
-    if (!caseCards.length) return;
-
-    // Browser does not support IntersectionObserver
-    if (!("IntersectionObserver" in window)) {
-        caseCards.forEach(card => {
-            card.classList.add("case-visible");
-            card.style.opacity = "1";
-            card.style.transform = "translateY(0)";
-        });
-        return;
-    }
-
-    const caseObserver = new IntersectionObserver(
-        (entries, observer) => {
-
-            entries.forEach(entry => {
-
-                if (entry.isIntersecting) {
-
-                    entry.target.classList.add("case-visible");
-
-                    observer.unobserve(entry.target);
-                }
-
-            });
-
-        },
-        {
-            threshold: 0.15
-        }
-    );
-
-    caseCards.forEach((card, index) => {
-
-        card.style.transitionDelay = `${Math.min(index * 45, 180)}ms`;
-
-        caseObserver.observe(card);
-
-    });
-
-});
-
-/* =========================================================
-   MOBILE UNIFIED PROJECT SHOWCASE CARD (<= 768px)
-========================================================= */
-
-document.addEventListener("DOMContentLoaded", function () {
-    const caseGrid = document.querySelector("#case-studies .case-grid");
-    if (!caseGrid) return;
-
-    const desktopNodes = Array.from(caseGrid.querySelectorAll(".case-card"));
-    if (desktopNodes.length === 0) return;
-
-    const projects = desktopNodes.map((node, idx) => {
-        const details = node.querySelectorAll(".case-detail");
-        const linkEl = node.querySelector(".case-link");
-        return {
-            number: (node.querySelector(".case-number")?.textContent || `PROJECT ${String(idx + 1).padStart(2, "0")}`).trim(),
-            tag: (node.querySelector(".case-tag")?.textContent || "").trim(),
-            title: (node.querySelector("h3")?.textContent || "").trim(),
-            subtitle: (node.querySelector(".case-subtitle")?.textContent || "").trim(),
-            goalTitle: (details[0]?.querySelector("strong")?.textContent || "THE GOAL").trim(),
-            goalText: (details[0]?.querySelector("p")?.textContent || "").trim(),
-            editTitle: (details[1]?.querySelector("strong")?.textContent || "THE EDIT").trim(),
-            editText: (details[1]?.querySelector("p")?.textContent || "").trim(),
-            linkHref: linkEl?.getAttribute("href") || "#work",
-            linkText: (linkEl?.textContent || "Explore Portfolio →").trim()
-        };
-    });
+(function initializeCaseStudiesShowcase() {
+    const caseCategoryLabels = {
+        client: "CLIENT PROJECT",
+        agency: "AGENCY WORK",
+        ai: "AI / FACELESS"
+    };
+    const caseCategorySubtitles = {
+        client: "Client Video Editing",
+        agency: "Agency Promotional Reel",
+        ai: "AI / Faceless Showcase"
+    };
 
     const mobileQuery = window.matchMedia("(max-width: 768px)");
     let activeIndex = 0;
     let unifiedCard = null;
     let touchStartX = 0;
     let touchStartY = 0;
+    let showcaseProjects = [];
 
-    function buildUnifiedCard() {
+    function parseCaseTitleAndSubtitle(rawTitle, category) {
+        const cleanTitle = String(rawTitle || "").trim();
+        const fallbackSubtitle = caseCategorySubtitles[category] || "Video Editing Showcase";
+        const enDashIndex = cleanTitle.indexOf(" – ");
+        if (enDashIndex > 0) {
+            const left = cleanTitle.slice(0, enDashIndex).trim();
+            const right = cleanTitle.slice(enDashIndex + 3).trim();
+            if (left && right) {
+                return { title: left, subtitle: right };
+            }
+        }
+        return {
+            title: cleanTitle || "Featured Project",
+            subtitle: fallbackSubtitle
+        };
+    }
+
+    function visibilityBadgeText(visibility) {
+        if (visibility === "MEMBERS_ONLY") return "MEMBERS ONLY";
+        if (visibility === "SPECIFIC_CLIENT") return "CLIENT EXCLUSIVE";
+        return "";
+    }
+
+    function buildShowcaseModels() {
+        return caseStudiesItems.map((item, idx) => {
+            const category = Object.prototype.hasOwnProperty.call(portfolioData, item?.category)
+                ? item.category
+                : "client";
+            const parsed = parseCaseTitleAndSubtitle(item?.title, category);
+            return {
+                number: `PROJECT ${String(idx + 1).padStart(2, "0")}`,
+                tag: caseCategoryLabels[category] || "CLIENT PROJECT",
+                visibilityBadge: visibilityBadgeText(item?.visibility),
+                title: parsed.title,
+                subtitle: parsed.subtitle,
+                goalTitle: "CREATED FOR",
+                goalText: (item?.createdFor || "").trim() || parsed.subtitle,
+                editTitle: "THE EDIT",
+                editText: (item?.description || "").trim() || "Precision editing, clean pacing and audience-focused storytelling.",
+                category,
+                linkHref: `#work?category=${encodeURIComponent(category)}`,
+                linkText: "Explore Portfolio →"
+            };
+        });
+    }
+
+    function navigateToCategory(category) {
+        const targetCategory = Object.prototype.hasOwnProperty.call(portfolioData, category)
+            ? category
+            : "client";
+        renderPortfolio(targetCategory);
+        const workSection = document.getElementById("work");
+        workSection?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+
+    function createDesktopCaseCard(model) {
+        const article = document.createElement("article");
+        article.className = "case-card case-visible";
+
+        const badgeMarkup = model.visibilityBadge
+            ? `<span class="case-visibility-badge">${escapeHTML(model.visibilityBadge)}</span>`
+            : "";
+
+        article.innerHTML = `
+            <div class="case-number">${escapeHTML(model.number)}</div>
+            <div class="case-content">
+                <div class="case-tag-row">
+                    <span class="case-tag">${escapeHTML(model.tag)}</span>
+                    ${badgeMarkup}
+                </div>
+                <h3>${escapeHTML(model.title)}</h3>
+                <p class="case-subtitle">${escapeHTML(model.subtitle)}</p>
+                <div class="case-detail">
+                    <strong>${escapeHTML(model.goalTitle)}</strong>
+                    <p>${escapeHTML(model.goalText)}</p>
+                </div>
+                <div class="case-detail">
+                    <strong>${escapeHTML(model.editTitle)}</strong>
+                    <p>${escapeHTML(model.editText)}</p>
+                </div>
+                <a href="#work" class="case-link" data-case-category="${escapeHTML(model.category)}">${escapeHTML(model.linkText)}</a>
+            </div>
+        `;
+
+        const link = article.querySelector(".case-link");
+        link?.addEventListener("click", (event) => {
+            event.preventDefault();
+            navigateToCategory(model.category);
+        });
+        return article;
+    }
+
+    function createLockedCaseCard() {
+        const article = document.createElement("article");
+        article.className = "case-card case-visible case-locked-card";
+        article.innerHTML = `
+            <div class="case-number">MEMBERS ONLY</div>
+            <div class="case-content">
+                <div class="case-tag-row">
+                    <span class="case-tag">CLIENT &amp; MEMBER VAULT</span>
+                    <span class="case-visibility-badge">🔒 MEMBERS ONLY</span>
+                </div>
+                <h3>Private Project Showcase</h3>
+                <p class="case-subtitle">Client &amp; Agency Case Studies</p>
+                <div class="case-detail">
+                    <strong>THE ACCESS</strong>
+                    <p>Client project cards and showcase breakdowns are restricted to authorized signed-in accounts.</p>
+                </div>
+                <div class="case-detail">
+                    <strong>THE EDIT</strong>
+                    <p>Sign in to view authorized client reels, agency campaigns and AI projects.</p>
+                </div>
+                <button type="button" class="case-link case-unlock-btn">Login to Watch →</button>
+            </div>
+        `;
+
+        const btn = article.querySelector(".case-unlock-btn");
+        btn?.addEventListener("click", () => {
+            openMembersLoginPopup("client", btn);
+        });
+        return article;
+    }
+
+    function buildUnifiedCard(totalProjects) {
         const article = document.createElement("article");
         article.className = "case-card case-visible case-mobile-unified";
         article.id = "mobileUnifiedCaseCard";
         article.setAttribute("aria-live", "polite");
 
-        const dotsHtml = projects.map((_, idx) =>
+        const dotsHtml = Array.from({ length: totalProjects }, (_, idx) =>
             `<button type="button" class="case-mobile-dot" data-case-dot="${idx}" aria-label="View project ${idx + 1}" aria-pressed="false"></button>`
         ).join("");
 
+        const showControls = totalProjects > 1;
         article.innerHTML = `
             <div class="case-mobile-top">
                 <div class="case-number" id="mobileCaseNumber"></div>
                 <span class="case-mobile-counter" id="mobileCaseCounter"></span>
             </div>
             <div class="case-content">
-                <span class="case-tag" id="mobileCaseTag"></span>
+                <div class="case-tag-row">
+                    <span class="case-tag" id="mobileCaseTag"></span>
+                    <span class="case-visibility-badge" id="mobileCaseVisibility" hidden></span>
+                </div>
                 <h3 id="mobileCaseTitle"></h3>
                 <p class="case-subtitle" id="mobileCaseSubtitle"></p>
                 <div class="case-detail">
@@ -2213,7 +2289,7 @@ document.addEventListener("DOMContentLoaded", function () {
                 </div>
                 <a class="case-link" id="mobileCaseLink" href="#work"></a>
             </div>
-            <div class="case-mobile-controls">
+            <div class="case-mobile-controls" ${showControls ? "" : "hidden"}>
                 <button type="button" class="case-mobile-btn" id="mobileCasePrev" aria-label="Previous project">←</button>
                 <div class="case-mobile-dots" id="mobileCaseDots" role="group" aria-label="Project selector">
                     ${dotsHtml}
@@ -2225,16 +2301,17 @@ document.addEventListener("DOMContentLoaded", function () {
         const prevBtn = article.querySelector("#mobileCasePrev");
         const nextBtn = article.querySelector("#mobileCaseNext");
         const dotBtns = article.querySelectorAll("[data-case-dot]");
+        const link = article.querySelector("#mobileCaseLink");
 
-        prevBtn.addEventListener("click", () => {
+        prevBtn?.addEventListener("click", () => {
             if (activeIndex > 0) {
                 activeIndex -= 1;
                 renderUnifiedProject();
             }
         });
 
-        nextBtn.addEventListener("click", () => {
-            if (activeIndex < projects.length - 1) {
+        nextBtn?.addEventListener("click", () => {
+            if (activeIndex < showcaseProjects.length - 1) {
                 activeIndex += 1;
                 renderUnifiedProject();
             }
@@ -2243,11 +2320,17 @@ document.addEventListener("DOMContentLoaded", function () {
         dotBtns.forEach((dot) => {
             dot.addEventListener("click", () => {
                 const idx = Number(dot.dataset.caseDot);
-                if (!Number.isNaN(idx) && idx >= 0 && idx < projects.length) {
+                if (!Number.isNaN(idx) && idx >= 0 && idx < showcaseProjects.length) {
                     activeIndex = idx;
                     renderUnifiedProject();
                 }
             });
+        });
+
+        link?.addEventListener("click", (event) => {
+            event.preventDefault();
+            const current = showcaseProjects[activeIndex];
+            navigateToCategory(current?.category || "client");
         });
 
         article.addEventListener("touchstart", (event) => {
@@ -2263,7 +2346,7 @@ document.addEventListener("DOMContentLoaded", function () {
             const deltaX = touch.clientX - touchStartX;
             const deltaY = touch.clientY - touchStartY;
             if (Math.abs(deltaX) < 40 || Math.abs(deltaX) < Math.abs(deltaY)) return;
-            if (deltaX < 0 && activeIndex < projects.length - 1) {
+            if (deltaX < 0 && activeIndex < showcaseProjects.length - 1) {
                 activeIndex += 1;
                 renderUnifiedProject();
             } else if (deltaX > 0 && activeIndex > 0) {
@@ -2276,14 +2359,24 @@ document.addEventListener("DOMContentLoaded", function () {
     }
 
     function renderUnifiedProject() {
-        if (!unifiedCard) return;
-        const p = projects[activeIndex];
-        const totalStr = String(projects.length).padStart(2, "0");
+        if (!unifiedCard || !showcaseProjects.length) return;
+        if (activeIndex >= showcaseProjects.length) activeIndex = 0;
+        if (activeIndex < 0) activeIndex = 0;
+
+        const p = showcaseProjects[activeIndex];
+        const totalStr = String(showcaseProjects.length).padStart(2, "0");
         const currStr = String(activeIndex + 1).padStart(2, "0");
 
         unifiedCard.querySelector("#mobileCaseNumber").textContent = p.number;
         unifiedCard.querySelector("#mobileCaseCounter").textContent = `${currStr} / ${totalStr}`;
         unifiedCard.querySelector("#mobileCaseTag").textContent = p.tag;
+
+        const visibilityEl = unifiedCard.querySelector("#mobileCaseVisibility");
+        if (visibilityEl) {
+            visibilityEl.textContent = p.visibilityBadge || "";
+            visibilityEl.hidden = !p.visibilityBadge;
+        }
+
         unifiedCard.querySelector("#mobileCaseTitle").textContent = p.title;
         unifiedCard.querySelector("#mobileCaseSubtitle").textContent = p.subtitle;
         unifiedCard.querySelector("#mobileCaseGoalTitle").textContent = p.goalTitle;
@@ -2292,11 +2385,15 @@ document.addEventListener("DOMContentLoaded", function () {
         unifiedCard.querySelector("#mobileCaseEditText").textContent = p.editText;
 
         const link = unifiedCard.querySelector("#mobileCaseLink");
-        link.setAttribute("href", p.linkHref);
-        link.textContent = p.linkText;
+        if (link) {
+            link.setAttribute("href", "#work");
+            link.textContent = p.linkText;
+        }
 
-        unifiedCard.querySelector("#mobileCasePrev").disabled = activeIndex === 0;
-        unifiedCard.querySelector("#mobileCaseNext").disabled = activeIndex === projects.length - 1;
+        const prevBtn = unifiedCard.querySelector("#mobileCasePrev");
+        const nextBtn = unifiedCard.querySelector("#mobileCaseNext");
+        if (prevBtn) prevBtn.disabled = activeIndex === 0;
+        if (nextBtn) nextBtn.disabled = activeIndex === showcaseProjects.length - 1;
 
         unifiedCard.querySelectorAll("[data-case-dot]").forEach((dot, idx) => {
             const isActive = idx === activeIndex;
@@ -2305,25 +2402,58 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    function applyShowcaseLayout() {
-        if (mobileQuery.matches) {
-            if (!unifiedCard) {
-                unifiedCard = buildUnifiedCard();
+    function updateCaseStudiesShowcase() {
+        const caseGrid = document.querySelector("#case-studies .case-grid");
+        if (!caseGrid) return;
+
+        if (portfolioStatus !== "ready") {
+            caseGrid.classList.remove("case-grid--mobile-unified");
+            const statusEl = document.createElement("div");
+            statusEl.className = "portfolio-empty-state";
+            statusEl.setAttribute("role", "status");
+            statusEl.textContent = portfolioStatus === "loading"
+                ? "Loading project showcase…"
+                : portfolioErrorMessage;
+            caseGrid.replaceChildren(statusEl);
+            return;
+        }
+
+        showcaseProjects = buildShowcaseModels();
+
+        if (!showcaseProjects.length) {
+            caseGrid.classList.toggle("case-grid--mobile-unified", mobileQuery.matches);
+            if (!portfolioViewerAuthenticated) {
+                caseGrid.replaceChildren(createLockedCaseCard());
+            } else {
+                caseGrid.classList.remove("case-grid--mobile-unified");
+                const emptyEl = document.createElement("div");
+                emptyEl.className = "portfolio-empty-state";
+                emptyEl.setAttribute("role", "status");
+                emptyEl.textContent = "No published project highlights are currently assigned to your account.";
+                caseGrid.replaceChildren(emptyEl);
             }
+            return;
+        }
+
+        if (mobileQuery.matches) {
+            unifiedCard = buildUnifiedCard(showcaseProjects.length);
             caseGrid.classList.add("case-grid--mobile-unified");
             caseGrid.replaceChildren(unifiedCard);
             renderUnifiedProject();
         } else {
             caseGrid.classList.remove("case-grid--mobile-unified");
-            desktopNodes.forEach((node) => node.classList.add("case-visible"));
-            caseGrid.replaceChildren(...desktopNodes);
+            caseGrid.replaceChildren(...showcaseProjects.map(createDesktopCaseCard));
         }
     }
 
-    applyShowcaseLayout();
-    if (typeof mobileQuery.addEventListener === "function") {
-        mobileQuery.addEventListener("change", applyShowcaseLayout);
-    } else if (typeof mobileQuery.addListener === "function") {
-        mobileQuery.addListener(applyShowcaseLayout);
-    }
-});
+    window.updateCaseStudiesShowcase = updateCaseStudiesShowcase;
+
+    document.addEventListener("DOMContentLoaded", () => {
+        updateCaseStudiesShowcase();
+        if (typeof mobileQuery.addEventListener === "function") {
+            mobileQuery.addEventListener("change", updateCaseStudiesShowcase);
+        } else if (typeof mobileQuery.addListener === "function") {
+            mobileQuery.addListener(updateCaseStudiesShowcase);
+        }
+    });
+})();
