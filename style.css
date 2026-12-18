@@ -3720,9 +3720,17 @@ button:focus-visible {
         background: #101010;
     }
 
+    .portfolio-slider .drive-card .info .portfolio-card-tags {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+    }
+
     .portfolio-slider .drive-card .info .tag {
         align-self: flex-start;
-        margin-bottom: 10px;
+        margin-bottom: 0;
         padding: 4px 10px;
         border: 1px solid rgba(212, 175, 55, .36);
         background: rgba(212, 175, 55, .08);
@@ -3731,6 +3739,12 @@ button:focus-visible {
         font-weight: 700;
         letter-spacing: 1.5px;
         text-transform: uppercase;
+    }
+
+    .portfolio-slider .drive-card .info .tag.tag-members {
+        border-color: rgba(245, 242, 234, .28);
+        background: rgba(255, 255, 255, .06);
+        color: #f5f2ea;
     }
 
     .portfolio-slider .drive-card .info h3 {

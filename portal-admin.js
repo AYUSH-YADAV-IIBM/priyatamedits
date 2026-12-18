@@ -223,6 +223,23 @@ function renderRevisions() {
     : emptyState("Project conversations will appear here.");
 }
 
+function resolvePortfolioVisibility(item) {
+  if (["DRAFT", "MEMBERS_ONLY", "PUBLIC"].includes(item?.visibility)) {
+    return item.visibility;
+  }
+  return item?.published ? "PUBLIC" : "DRAFT";
+}
+
+function portfolioVisibilityBadge(visibility) {
+  if (visibility === "PUBLIC") {
+    return '<span class="status-badge status-completed">PUBLIC</span>';
+  }
+  if (visibility === "MEMBERS_ONLY") {
+    return '<span class="status-badge status-members_only">MEMBERS_ONLY</span>';
+  }
+  return '<span class="status-badge">DRAFT / UNPUBLISHED</span>';
+}
+
 function renderPortfolio() {
   const warning = document.getElementById("portfolio-schema-warning");
   const addButton = document.getElementById("portfolio-add-button");
@@ -235,10 +252,13 @@ function renderPortfolio() {
   }
 
   const rows = state.portfolio.filter((item) =>
-    matchesSearch(item.title, item.description, item.category)
+    matchesSearch(item.title, item.description, item.category, resolvePortfolioVisibility(item))
   );
   document.getElementById("portfolio-table").innerHTML = rows.length
-    ? rows.map((item) => `<tr><td><strong>${escapeHTML(item.title)}</strong><small class="table-subtext">${escapeHTML(item.description || "")}</small></td><td>${escapeHTML(humanize(item.category))}</td><td>${item.storage_path ? '<span class="status-badge status-completed">Private video ready</span>' : '<span class="status-badge">Upload needed</span>'}</td><td>${item.published ? '<span class="status-badge status-completed">Public</span>' : '<span class="status-badge">Unpublished</span>'}</td><td>${Number(item.display_order) || 0}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-portfolio" data-id="${escapeHTML(item.id)}">Edit</button>${item.published ? `<button class="text-button danger-text" type="button" data-action="archive-portfolio" data-id="${escapeHTML(item.id)}">Unpublish</button>` : ""}</td></tr>`).join("")
+    ? rows.map((item) => {
+      const visibility = resolvePortfolioVisibility(item);
+      return `<tr><td><strong>${escapeHTML(item.title)}</strong><small class="table-subtext">${escapeHTML(item.description || "")}</small></td><td>${escapeHTML(humanize(item.category))}</td><td>${item.storage_path ? '<span class="status-badge status-completed">Private video ready</span>' : '<span class="status-badge">Upload needed</span>'}</td><td>${portfolioVisibilityBadge(visibility)}</td><td>${Number(item.display_order) || 0}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-portfolio" data-id="${escapeHTML(item.id)}">Edit</button>${visibility !== "DRAFT" ? `<button class="text-button danger-text" type="button" data-action="archive-portfolio" data-id="${escapeHTML(item.id)}">Set Draft</button>` : ""}</td></tr>`;
+    }).join("")
     : noRows("No portfolio items match this search.", 6);
 }
 
@@ -343,7 +363,7 @@ async function loadData() {
   state.notifications = results[4].data || [];
 
   const portfolioResult = await state.client.from("portfolio_items")
-    .select("id, title, category, description, created_for, storage_path, published, display_order, created_at, updated_at")
+    .select("id, title, category, description, created_for, storage_path, published, visibility, display_order, created_at, updated_at")
     .order("display_order", { ascending: true })
     .order("created_at", { ascending: false });
   if (portfolioResult.error && ["42703", "PGRST204"].includes(portfolioResult.error.code)) {
@@ -519,11 +539,11 @@ function openPortfolioDialog(item = null) {
   form.elements.namedItem("created_for").value = item?.created_for || "";
   form.elements.namedItem("description").value = item?.description || "";
   form.elements.namedItem("display_order").value = String(item?.display_order ?? 0);
-  form.elements.namedItem("published").checked = Boolean(item?.published);
+  form.elements.namedItem("visibility").value = resolvePortfolioVisibility(item);
   form.elements.namedItem("video_file").required = !item?.storage_path;
   document.getElementById("portfolio-media-status").textContent = item?.storage_path
     ? "A private video is already stored. Replacements are uploaded as new files; the existing file is retained."
-    : "Choose an MP4, MOV or WebM file up to 1 GB. Large uploads use resumable transfers to private Storage.";
+    : "Choose an MP4, MOV or WebM file (bucket limit 1 GB; Free Supabase plans cap files at 50 MB). Large uploads (> 6 MB) use resumable transfers to private Storage.";
   document.getElementById("portfolio-dialog-title").textContent = item ? "Edit selected work" : "Add selected work";
   setFeedback(document.getElementById("portfolio-form-feedback"), "");
   showDialog(document.getElementById("portfolio-dialog"));
@@ -827,6 +847,26 @@ async function deleteDeliverable(button) {
   if (project) await loadDeliverables(project);
 }
 
+function isPortfolioTooLargeError(error) {
+  const status = Number(error?.status ?? error?.statusCode);
+  return error?.code === "portfolio_file_too_large" ||
+    status === 413 ||
+    /maximum size exceeded|payload too large/i.test(String(error?.message || ""));
+}
+
+function getPortfolioUploadErrorMessage(uploadError) {
+  if (["portfolio_upload_session_missing", "tus_session_expired"].includes(uploadError?.code)) {
+    return "Your admin session expired. Please sign in again and retry; existing stored files were retained.";
+  }
+  if (isPortfolioTooLargeError(uploadError)) {
+    return "This video exceeds the active Supabase Storage file size limit (50 MB max on the Free plan). Upgrade your Supabase plan or Global file size limit, or use a smaller file; existing stored files were retained.";
+  }
+  if (Number(uploadError?.status ?? uploadError?.statusCode) === 403) {
+    return "Storage denied this upload (HTTP 403). Confirm you are signed in as an admin and retry; existing stored files were retained.";
+  }
+  return "Upload failed. Confirm you are signed in as an admin and retry; existing stored files were retained.";
+}
+
 function portfolioUploadError(code, status) {
   const error = new Error(code);
   error.code = code;
@@ -973,7 +1013,10 @@ async function uploadPrivatePortfolioVideo(path, file, contentType, onProgress) 
     start = await fetch(endpoint, startRequestInit());
   }
   if (!start.ok) {
-    throw portfolioUploadError("tus_start_failed", start.status);
+    throw portfolioUploadError(
+      start.status === 413 ? "portfolio_file_too_large" : "tus_start_failed",
+      start.status
+    );
   }
 
   const location = start.headers.get("Location");
@@ -1025,7 +1068,10 @@ async function uploadPrivatePortfolioVideo(path, file, contentType, onProgress) 
         retries += 1;
         continue;
       }
-      throw portfolioUploadError("tus_chunk_failed", response.status);
+      throw portfolioUploadError(
+        response.status === 413 ? "portfolio_file_too_large" : "tus_chunk_failed",
+        response.status
+      );
     }
 
     const serverOffset = await getPortfolioTusOffset(
@@ -1071,26 +1117,34 @@ async function savePortfolioItem(event) {
     return;
   }
 
-  const published = fields.get("published") === "on";
+  const rawVisibility = String(fields.get("visibility") || "DRAFT");
+  const visibility = ["DRAFT", "MEMBERS_ONLY", "PUBLIC"].includes(rawVisibility) ? rawVisibility : "DRAFT";
+  const published = visibility !== "DRAFT";
+  const previousVisibility = resolvePortfolioVisibility(existing);
   let storagePath = existing?.storage_path || null;
   const item = {
     title: String(fields.get("title") || "").trim(),
     category: String(fields.get("category") || "client"),
     description: String(fields.get("description") || "").trim(),
     created_for: String(fields.get("created_for") || "").trim(),
+    visibility,
     published,
     display_order: Number(fields.get("display_order")) || 0
   };
-  if (published && !file && !storagePath) {
-    setFeedback(feedback, "Upload a private video before publishing this item.", "error");
+  if (visibility !== "DRAFT" && !file && !storagePath) {
+    setFeedback(feedback, "Upload a private video before making this item visible.", "error");
     return;
   }
-  if (published && !existing?.published &&
-      !window.confirm("Publish this video on the public homepage? Anyone will be able to watch it. Keep client-confidential work unpublished.")) {
+  if (visibility === "PUBLIC" && previousVisibility !== "PUBLIC" &&
+      !window.confirm("Set visibility to PUBLIC? Anyone visiting the homepage will be able to watch it. Keep client-confidential work in MEMBERS_ONLY or DRAFT.")) {
     return;
   }
-  if (published && existing?.published && file &&
-      !window.confirm("Replace the public video now? The existing private file will be retained as a backup.")) {
+  if (visibility === "MEMBERS_ONLY" && previousVisibility !== "MEMBERS_ONLY" &&
+      !window.confirm("Set visibility to MEMBERS_ONLY? Every signed-in Priyatam Edits user will be able to watch it.")) {
+    return;
+  }
+  if (visibility !== "DRAFT" && previousVisibility !== "DRAFT" && file &&
+      !window.confirm("Replace this active video now? The existing private file will be retained as a backup.")) {
     return;
   }
 
@@ -1120,17 +1174,10 @@ async function savePortfolioItem(event) {
             setFeedback(feedback, `Uploading video to private storage… ${progress}%`);
           });
         } catch (uploadError) {
-          const isAuthError = ["portfolio_upload_session_missing", "tus_session_expired"].includes(uploadError?.code);
-          setFeedback(
-            feedback,
-            isAuthError
-              ? "Your admin session expired. Please sign in again and retry; existing stored files were retained."
-              : "Upload failed. Confirm you are signed in as an admin and retry; existing stored files were retained.",
-            "error"
-          );
+          setFeedback(feedback, getPortfolioUploadErrorMessage(uploadError), "error");
           console.error("Could not upload a private portfolio video.", {
             code: uploadError?.code,
-            status: uploadError?.status
+            status: uploadError?.status ?? uploadError?.statusCode
           });
           return;
         }
@@ -1165,12 +1212,12 @@ async function savePortfolioItem(event) {
 }
 
 async function archivePortfolioItem(id) {
-  if (!window.confirm("Remove this video from the public homepage? Its metadata and private Storage file will be retained.")) return;
+  if (!window.confirm("Move this video to DRAFT / UNPUBLISHED? It will be hidden from everyone, while its metadata and private Storage file will be retained.")) return;
   const { error } = await state.client.from("portfolio_items")
-    .update({ published: false })
+    .update({ visibility: "DRAFT", published: false })
     .eq("id", id);
   if (error) throw error;
-  showNotice("Portfolio item unpublished; its video and metadata were retained.");
+  showNotice("Portfolio item set to DRAFT / UNPUBLISHED; its video and metadata were retained.");
   await loadData();
 }
 

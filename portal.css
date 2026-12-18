@@ -622,6 +622,12 @@ tbody tr:last-child td {
   color: var(--portal-blue);
 }
 
+.status-badge.status-members_only {
+  border-color: rgba(212, 175, 55, 0.35);
+  background: var(--portal-gold-soft);
+  color: var(--portal-gold);
+}
+
 .stack-list {
   display: grid;
   gap: 10px;

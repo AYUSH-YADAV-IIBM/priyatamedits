@@ -5,13 +5,17 @@ const allowedOrigins = new Set([
   "https://www.priyatamedits.in",
 ]);
 const categories = new Set(["client", "agency", "ai"]);
+const memberRoles = new Set(["customer", "admin"]);
 const mediaTypes: Record<string, string> = {
   mp4: "video/mp4",
   mov: "video/quicktime",
   webm: "video/webm",
 };
-const signedUrlLifetimeSeconds = 600;
+const publicSignedUrlLifetimeSeconds = 600;
+const memberSignedUrlLifetimeSeconds = 120;
 const maxPublicItems = 60;
+
+type PortfolioVisibility = "PUBLIC" | "MEMBERS_ONLY";
 
 type PortfolioRow = {
   title: string;
@@ -19,6 +23,8 @@ type PortfolioRow = {
   description: string;
   created_for: string;
   storage_path: string;
+  visibility: PortfolioVisibility;
+  published: boolean;
   display_order: number;
   created_at: string;
 };
@@ -27,10 +33,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parsePortfolioRow(value: unknown): PortfolioRow | null {
+function parsePortfolioRow(value: unknown, isMember: boolean): PortfolioRow | null {
   if (!isRecord(value)) return null;
 
-  const { title, category, description, created_for, storage_path, display_order, created_at } = value;
+  const {
+    title,
+    category,
+    description,
+    created_for,
+    storage_path,
+    visibility,
+    published,
+    display_order,
+    created_at,
+  } = value;
+  const isAllowedVisibility = visibility === "PUBLIC" || (isMember && visibility === "MEMBERS_ONLY");
   if (typeof title !== "string" ||
       title.length > 160 ||
       typeof category !== "string" ||
@@ -42,19 +59,31 @@ function parsePortfolioRow(value: unknown): PortfolioRow | null {
       typeof storage_path !== "string" ||
       !/^portfolio\/[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(storage_path) ||
       storage_path.split("/").some((part) => !part || part === "." || part === "..") ||
+      !isAllowedVisibility ||
+      published !== true ||
       typeof display_order !== "number" ||
       !Number.isSafeInteger(display_order) ||
       typeof created_at !== "string") {
     return null;
   }
-  return { title, category, description, created_for, storage_path, display_order, created_at };
+  return {
+    title,
+    category,
+    description,
+    created_for,
+    storage_path,
+    visibility,
+    published,
+    display_order,
+    created_at,
+  };
 }
 
 function corsHeaders(origin: string | null): Record<string, string> {
   const headers: Record<string, string> = {
-    "Access-Control-Allow-Headers": "apikey, content-type, x-client-info",
+    "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
     "Access-Control-Allow-Methods": "GET, OPTIONS",
-    "Vary": "Origin",
+    "Vary": "Origin, Authorization",
   };
   if (origin && allowedOrigins.has(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
@@ -71,7 +100,7 @@ function jsonResponse(
     status,
     headers: {
       ...corsHeaders(origin),
-      "Cache-Control": "no-store",
+      "Cache-Control": "private, no-store",
       "Content-Type": "application/json; charset=utf-8",
     },
   });
@@ -91,18 +120,63 @@ Deno.serve(async (request) => {
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  if (!supabaseUrl || !serviceRoleKey) {
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY")
+    ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY");
+  if (!supabaseUrl || !serviceRoleKey || !anonKey) {
     console.error("Public portfolio service configuration is unavailable.");
     return jsonResponse({ error: "portfolio_unavailable" }, 500, origin);
   }
 
   try {
-    const supabase = createClient(supabaseUrl, serviceRoleKey, {
+    const serviceClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
-    const { data, error } = await supabase
+
+    const authHeader = request.headers.get("authorization");
+    let userClient: ReturnType<typeof createClient> | null = null;
+    if (authHeader !== null) {
+      const tokenMatch = authHeader.match(/^Bearer\s+(\S+)$/i);
+      if (!tokenMatch) {
+        return jsonResponse({ error: "authentication_required" }, 401, origin);
+      }
+
+      const accessToken = tokenMatch[1];
+      const authClient = createClient(supabaseUrl, anonKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+      const { data: userData, error: userError } = await authClient.auth.getUser(accessToken);
+      if (userError || !userData?.user) {
+        return jsonResponse({ error: "authentication_required" }, 401, origin);
+      }
+
+      const { data: profile, error: profileError } = await serviceClient
+        .from("profiles")
+        .select("role")
+        .eq("id", userData.user.id)
+        .maybeSingle();
+      if (profileError) {
+        console.error("Could not verify portfolio viewer profile.", { code: profileError.code });
+        return jsonResponse({ error: "portfolio_unavailable" }, 500, origin);
+      }
+      if (!profile || !memberRoles.has(profile.role)) {
+        return jsonResponse({ error: "access_denied" }, 403, origin);
+      }
+
+      userClient = createClient(supabaseUrl, anonKey, {
+        global: { headers: { Authorization: `Bearer ${accessToken}` } },
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+    }
+
+    const isMember = userClient !== null;
+    const allowedVisibilities: PortfolioVisibility[] = isMember
+      ? ["PUBLIC", "MEMBERS_ONLY"]
+      : ["PUBLIC"];
+
+    const { data, error } = await serviceClient
       .from("portfolio_items")
-      .select("title, category, description, created_for, storage_path, display_order, created_at")
+      .select("title, category, description, created_for, storage_path, visibility, published, display_order, created_at")
+      .in("visibility", allowedVisibilities)
       .eq("published", true)
       .not("storage_path", "is", null)
       .in("category", [...categories])
@@ -111,13 +185,13 @@ Deno.serve(async (request) => {
       .limit(maxPublicItems);
 
     if (error) {
-      console.error("Could not read published portfolio items.", { code: error.code });
+      console.error("Could not read portfolio items.", { code: error.code });
       return jsonResponse({ error: "portfolio_unavailable" }, 500, origin);
     }
 
-    const parsedRows = (data || []).map(parsePortfolioRow);
+    const parsedRows = (data || []).map((row) => parsePortfolioRow(row, isMember));
     if (parsedRows.some((row) => row === null)) {
-      console.error("A published portfolio record failed validation.");
+      console.error("A portfolio record failed validation.");
       return jsonResponse({ error: "portfolio_unavailable" }, 500, origin);
     }
     const rows = parsedRows.filter((row): row is PortfolioRow => row !== null);
@@ -132,12 +206,21 @@ Deno.serve(async (request) => {
         return null;
       }
 
-      const { data: signed, error: signedError } = await supabase.storage
+      if (row.visibility === "MEMBERS_ONLY" && !userClient) {
+        return null;
+      }
+      const signingClient = row.visibility === "MEMBERS_ONLY" ? userClient! : serviceClient;
+      const ttlSeconds = row.visibility === "MEMBERS_ONLY"
+        ? memberSignedUrlLifetimeSeconds
+        : publicSignedUrlLifetimeSeconds;
+
+      const { data: signed, error: signedError } = await signingClient.storage
         .from("portfolio-media")
-        .createSignedUrl(row.storage_path, signedUrlLifetimeSeconds);
+        .createSignedUrl(row.storage_path, ttlSeconds);
       if (signedError || !signed?.signedUrl) {
-        console.error("Could not sign a published portfolio video.", {
+        console.error("Could not sign a portfolio video.", {
           code: signedError?.code,
+          visibility: row.visibility,
         });
         return null;
       }
@@ -147,6 +230,7 @@ Deno.serve(async (request) => {
         category: row.category,
         description: row.description,
         createdFor: row.created_for,
+        visibility: row.visibility,
         displayOrder: row.display_order,
         mimeType,
         signedUrl: signed.signedUrl,
@@ -155,13 +239,13 @@ Deno.serve(async (request) => {
 
     const videos = settledVideos.flatMap((result) => {
       if (result.status === "rejected") {
-        console.error("Unexpected error preparing a published portfolio video.");
+        console.error("Unexpected error preparing a portfolio video.");
         return [];
       }
       return result.value ? [result.value] : [];
     });
 
-    return jsonResponse({ videos }, 200, origin);
+    return jsonResponse({ videos, viewerAuthenticated: isMember }, 200, origin);
   } catch (error) {
     console.error("Public portfolio request failed.", {
       code: error instanceof Error ? error.message : "unknown_error",
