@@ -107,9 +107,11 @@ import { escapeHTML, getPortalClient } from "./portal-core.js";
       for (const item of result.videos) {
         const visibility = item?.visibility === "MEMBERS_ONLY"
           ? "MEMBERS_ONLY"
-          : item?.visibility === "PUBLIC"
-            ? "PUBLIC"
-            : null;
+          : item?.visibility === "SPECIFIC_CLIENT"
+            ? "SPECIFIC_CLIENT"
+            : item?.visibility === "PUBLIC"
+              ? "PUBLIC"
+              : null;
         if (!item || typeof item !== "object" ||
             !categories.has(item.category) ||
             typeof item.title !== "string" ||
@@ -119,7 +121,7 @@ import { escapeHTML, getPortalClient } from "./portal-core.js";
             typeof item.createdFor !== "string" ||
             item.createdFor.length > 160 ||
             !visibility ||
-            (visibility === "MEMBERS_ONLY" && !allowMembersOnly) ||
+            ((visibility === "MEMBERS_ONLY" || visibility === "SPECIFIC_CLIENT") && !allowMembersOnly) ||
             !mimeTypes.has(item.mimeType) ||
             typeof item.signedUrl !== "string") {
           throw new Error("The public portfolio response contains an invalid item.");

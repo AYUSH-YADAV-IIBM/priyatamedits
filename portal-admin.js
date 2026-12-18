@@ -26,6 +26,7 @@ const state = {
   requests: [],
   revisions: [],
   portfolio: [],
+  portfolioClientAccess: [],
   portfolioSchemaPending: false,
   feedback: [],
   feedbackSchemaPending: false,
@@ -78,6 +79,7 @@ const portfolioSimpleUploadLimit = 6 * 1024 * 1024;
 const portfolioTusChunkSize = 6 * 1024 * 1024;
 const portfolioPreviewTtlSeconds = 120;
 let portfolioPreviewRequestId = 0;
+let portfolioSelectedClientIds = new Set();
 
 function showNotice(message, stateName = "success") {
   const notice = document.getElementById("admin-notice");
@@ -252,7 +254,7 @@ function renderRevisions() {
 }
 
 function resolvePortfolioVisibility(item) {
-  if (["DRAFT", "MEMBERS_ONLY", "PUBLIC"].includes(item?.visibility)) {
+  if (["DRAFT", "PRIVATE", "MEMBERS_ONLY", "SPECIFIC_CLIENT", "PUBLIC"].includes(item?.visibility)) {
     return item.visibility;
   }
   return item?.published ? "PUBLIC" : "DRAFT";
@@ -265,7 +267,74 @@ function portfolioVisibilityBadge(visibility) {
   if (visibility === "MEMBERS_ONLY") {
     return '<span class="status-badge status-members_only">MEMBERS_ONLY</span>';
   }
+  if (visibility === "SPECIFIC_CLIENT") {
+    return '<span class="status-badge status-specific_client">SPECIFIC CLIENT</span>';
+  }
+  if (visibility === "PRIVATE") {
+    return '<span class="status-badge status-private">PRIVATE</span>';
+  }
   return '<span class="status-badge">DRAFT / UNPUBLISHED</span>';
+}
+
+function assignedClientsForPortfolioItem(portfolioItemId) {
+  if (!portfolioItemId || !Array.isArray(state.portfolioClientAccess)) return [];
+  const clientIds = new Set(
+    state.portfolioClientAccess
+      .filter((row) => row.portfolio_item_id === portfolioItemId)
+      .map((row) => row.client_id)
+  );
+  return state.clients.filter((client) => clientIds.has(client.id));
+}
+
+function renderPortfolioClientSelector() {
+  const list = document.getElementById("portfolio-client-list");
+  const countEl = document.getElementById("portfolio-client-access-count");
+  const searchInput = document.getElementById("portfolio-client-search");
+  if (!list || !countEl) return;
+
+  const query = String(searchInput?.value || "").trim().toLowerCase();
+  const customers = state.clients.filter((client) => client.role === "customer");
+  const validCustomerIds = new Set(customers.map((client) => client.id));
+  for (const id of Array.from(portfolioSelectedClientIds)) {
+    if (!validCustomerIds.has(id)) portfolioSelectedClientIds.delete(id);
+  }
+
+  countEl.textContent = `${portfolioSelectedClientIds.size} selected`;
+
+  const filtered = customers.filter((client) => {
+    if (!query) return true;
+    const haystack = `${client.full_name || ""} ${client.email || ""}`.toLowerCase();
+    return haystack.includes(query);
+  });
+
+  if (!customers.length) {
+    list.innerHTML = emptyState("No customer accounts are available yet.");
+    return;
+  }
+  if (!filtered.length) {
+    list.innerHTML = emptyState("No customers match that search.");
+    return;
+  }
+
+  list.innerHTML = filtered.map((client) => {
+    const checked = portfolioSelectedClientIds.has(client.id) ? "checked" : "";
+    const label = client.full_name || client.email || "Client";
+    return `
+      <label class="portfolio-client-option">
+        <input type="checkbox" value="${escapeHTML(client.id)}" ${checked}>
+        <span>
+          <strong>${escapeHTML(label)}</strong>
+          <small>${escapeHTML(client.email || "")}</small>
+        </span>
+      </label>`;
+  }).join("");
+}
+
+function syncPortfolioClientAccessVisibility() {
+  const visibilitySelect = document.getElementById("portfolio-visibility");
+  const panel = document.getElementById("portfolio-client-access-panel");
+  if (!visibilitySelect || !panel) return;
+  panel.hidden = visibilitySelect.value !== "SPECIFIC_CLIENT";
 }
 
 function renderPortfolio() {
@@ -279,13 +348,24 @@ function renderPortfolio() {
     return;
   }
 
-  const rows = state.portfolio.filter((item) =>
-    matchesSearch(item.title, item.description, item.category, resolvePortfolioVisibility(item))
-  );
+  const rows = state.portfolio.filter((item) => {
+    const assigned = assignedClientsForPortfolioItem(item.id)
+      .map((client) => `${client.full_name || ""} ${client.email || ""}`)
+      .join(" ");
+    return matchesSearch(item.title, item.description, item.category, resolvePortfolioVisibility(item), assigned);
+  });
   document.getElementById("portfolio-table").innerHTML = rows.length
     ? rows.map((item) => {
       const visibility = resolvePortfolioVisibility(item);
-      return `<tr><td><strong>${escapeHTML(item.title)}</strong><small class="table-subtext">${escapeHTML(item.description || "")}</small></td><td>${escapeHTML(humanize(item.category))}</td><td>${item.storage_path ? '<span class="status-badge status-completed">Private video ready</span>' : '<span class="status-badge">Upload needed</span>'}</td><td>${portfolioVisibilityBadge(visibility)}</td><td>${Number(item.display_order) || 0}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-portfolio" data-id="${escapeHTML(item.id)}">Edit</button>${visibility !== "DRAFT" ? `<button class="text-button danger-text" type="button" data-action="archive-portfolio" data-id="${escapeHTML(item.id)}">Set Draft</button>` : ""}</td></tr>`;
+      const assigned = visibility === "SPECIFIC_CLIENT" ? assignedClientsForPortfolioItem(item.id) : [];
+      const accessNote = visibility === "SPECIFIC_CLIENT"
+        ? `<small class="table-subtext">${assigned.length
+          ? `Access: ${escapeHTML(assigned.map((c) => c.full_name ? `${c.full_name} (${c.email})` : (c.email || "Client")).join(", "))}`
+          : "Access: No clients selected"}</small>`
+        : visibility === "PRIVATE"
+          ? '<small class="table-subtext">Admin only</small>'
+          : "";
+      return `<tr><td><strong>${escapeHTML(item.title)}</strong><small class="table-subtext">${escapeHTML(item.description || "")}</small></td><td>${escapeHTML(humanize(item.category))}</td><td>${item.storage_path ? '<span class="status-badge status-completed">Private video ready</span>' : '<span class="status-badge">Upload needed</span>'}</td><td>${portfolioVisibilityBadge(visibility)}${accessNote}</td><td>${Number(item.display_order) || 0}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-portfolio" data-id="${escapeHTML(item.id)}">Edit</button>${!["DRAFT", "PRIVATE"].includes(visibility) ? `<button class="text-button danger-text" type="button" data-action="archive-portfolio" data-id="${escapeHTML(item.id)}">Set Draft</button>` : ""}</td></tr>`;
     }).join("")
     : noRows("No portfolio items match this search.", 6);
 }
@@ -1004,16 +1084,22 @@ async function loadData() {
   state.revisions = results[3].data || [];
   state.notifications = results[4].data || [];
 
-  const portfolioResult = await state.client.from("portfolio_items")
-    .select("id, title, category, description, created_for, storage_path, published, visibility, display_order, created_at, updated_at")
-    .order("display_order", { ascending: true })
-    .order("created_at", { ascending: false });
+  const [portfolioResult, portfolioAccessResult] = await Promise.all([
+    state.client.from("portfolio_items")
+      .select("id, title, category, description, created_for, storage_path, published, visibility, display_order, created_at, updated_at")
+      .order("display_order", { ascending: true })
+      .order("created_at", { ascending: false }),
+    state.client.from("portfolio_client_access")
+      .select("id, portfolio_item_id, client_id, created_at")
+  ]);
   if (portfolioResult.error && ["42703", "PGRST204"].includes(portfolioResult.error.code)) {
     state.portfolio = [];
+    state.portfolioClientAccess = [];
     state.portfolioSchemaPending = true;
   } else {
     if (portfolioResult.error) throw portfolioResult.error;
     state.portfolio = portfolioResult.data || [];
+    state.portfolioClientAccess = portfolioAccessResult.error ? [] : (portfolioAccessResult.data || []);
     state.portfolioSchemaPending = false;
   }
 
@@ -1783,6 +1869,13 @@ function openPortfolioDialog(item = null) {
   form.elements.namedItem("description").value = item?.description || "";
   form.elements.namedItem("display_order").value = String(item?.display_order ?? 0);
   form.elements.namedItem("visibility").value = resolvePortfolioVisibility(item);
+  portfolioSelectedClientIds = new Set(
+    item?.id ? assignedClientsForPortfolioItem(item.id).map((client) => client.id) : []
+  );
+  const clientSearch = document.getElementById("portfolio-client-search");
+  if (clientSearch) clientSearch.value = "";
+  renderPortfolioClientSelector();
+  syncPortfolioClientAccessVisibility();
   form.elements.namedItem("video_file").required = !item?.storage_path;
   document.getElementById("portfolio-media-status").textContent = item?.storage_path
     ? "A private video is already stored. Replacements are uploaded as new files; the existing file is retained."
@@ -2375,9 +2468,10 @@ async function savePortfolioItem(event) {
   }
 
   const rawVisibility = String(fields.get("visibility") || "DRAFT");
-  const visibility = ["DRAFT", "MEMBERS_ONLY", "PUBLIC"].includes(rawVisibility) ? rawVisibility : "DRAFT";
-  const published = visibility !== "DRAFT";
+  const visibility = ["DRAFT", "PRIVATE", "MEMBERS_ONLY", "SPECIFIC_CLIENT", "PUBLIC"].includes(rawVisibility) ? rawVisibility : "DRAFT";
+  const published = ["MEMBERS_ONLY", "SPECIFIC_CLIENT", "PUBLIC"].includes(visibility);
   const previousVisibility = resolvePortfolioVisibility(existing);
+  const selectedClientIds = visibility === "SPECIFIC_CLIENT" ? Array.from(portfolioSelectedClientIds) : [];
   let storagePath = existing?.storage_path || null;
   const item = {
     title: String(fields.get("title") || "").trim(),
@@ -2388,19 +2482,27 @@ async function savePortfolioItem(event) {
     published,
     display_order: Number(fields.get("display_order")) || 0
   };
-  if (visibility !== "DRAFT" && !file && !storagePath) {
+  if (published && !file && !storagePath) {
     setFeedback(feedback, "Upload a private video before making this item visible.", "error");
     return;
   }
+  if (visibility === "SPECIFIC_CLIENT" && selectedClientIds.length === 0) {
+    setFeedback(feedback, "Select at least one customer when visibility is set to Specific Client.", "error");
+    return;
+  }
   if (visibility === "PUBLIC" && previousVisibility !== "PUBLIC" &&
-      !window.confirm("Set visibility to PUBLIC? Anyone visiting the homepage will be able to watch it. Keep client-confidential work in MEMBERS_ONLY or DRAFT.")) {
+      !window.confirm("Set visibility to PUBLIC? Anyone visiting the homepage will be able to watch it. Keep client-confidential work in SPECIFIC CLIENT, MEMBERS_ONLY, PRIVATE, or DRAFT.")) {
     return;
   }
   if (visibility === "MEMBERS_ONLY" && previousVisibility !== "MEMBERS_ONLY" &&
       !window.confirm("Set visibility to MEMBERS_ONLY? Every signed-in Priyatam Edits user will be able to watch it.")) {
     return;
   }
-  if (visibility !== "DRAFT" && previousVisibility !== "DRAFT" && file &&
+  if (visibility === "SPECIFIC_CLIENT" && previousVisibility !== "SPECIFIC_CLIENT" &&
+      !window.confirm(`Restrict this video to ${selectedClientIds.length} selected client(s)? Only the selected customer(s) and Admin will be able to watch it.`)) {
+    return;
+  }
+  if (published && !["DRAFT", "PRIVATE"].includes(previousVisibility) && file &&
       !window.confirm("Replace this active video now? The existing private file will be retained as a backup.")) {
     return;
   }
@@ -2447,15 +2549,53 @@ async function savePortfolioItem(event) {
     setFeedback(feedback, "Saving portfolio details…");
     const itemWithPath = { ...item, storage_path: storagePath };
     const query = id
-      ? state.client.from("portfolio_items").update(itemWithPath).eq("id", id)
-      : state.client.from("portfolio_items").insert({ ...itemWithPath, created_by: state.user.id });
-    const { error } = await query;
-    if (error) {
+      ? state.client.from("portfolio_items").update(itemWithPath).eq("id", id).select("id").single()
+      : state.client.from("portfolio_items").insert({ ...itemWithPath, created_by: state.user.id }).select("id").single();
+    const { data: savedRow, error } = await query;
+    if (error || !savedRow?.id) {
       setFeedback(feedback, uploadedPath
         ? "Video uploaded privately, but its details were not saved. The file was retained; click Save work to retry without re-uploading."
         : "Portfolio details could not be saved. Please try again.", "error");
-      console.error("Could not save portfolio metadata.", { code: error.code });
+      console.error("Could not save portfolio metadata.", { code: error?.code });
       return;
+    }
+
+    const savedId = savedRow.id;
+    const existingAccessRows = (state.portfolioClientAccess || []).filter((row) => row.portfolio_item_id === savedId);
+    const keepSet = new Set(selectedClientIds);
+    const revokeClientIds = existingAccessRows
+      .filter((row) => !keepSet.has(row.client_id))
+      .map((row) => row.client_id);
+
+    if (revokeClientIds.length) {
+      const { error: revokeErr } = await state.client
+        .from("portfolio_client_access")
+        .delete()
+        .eq("portfolio_item_id", savedId)
+        .in("client_id", revokeClientIds);
+      if (revokeErr) {
+        setFeedback(feedback, "Portfolio saved, but revoking old client access failed. Please open Edit and save again.", "error");
+        console.error("Could not revoke portfolio client access.", { code: revokeErr.code });
+        await loadData();
+        return;
+      }
+    }
+
+    if (visibility === "SPECIFIC_CLIENT" && selectedClientIds.length) {
+      const upsertRows = selectedClientIds.map((clientId) => ({
+        portfolio_item_id: savedId,
+        client_id: clientId,
+        granted_by: state.user.id
+      }));
+      const { error: grantErr } = await state.client
+        .from("portfolio_client_access")
+        .upsert(upsertRows, { onConflict: "portfolio_item_id,client_id" });
+      if (grantErr) {
+        setFeedback(feedback, "Portfolio saved, but granting selected client access failed. Please open Edit and save again.", "error");
+        console.error("Could not save portfolio client access.", { code: grantErr.code });
+        await loadData();
+        return;
+      }
     }
 
     delete form.dataset.uploadedPath;
@@ -3053,6 +3193,23 @@ function bindActions() {
   });
   document.getElementById("portfolio-form").addEventListener("submit", (event) => {
     void savePortfolioItem(event).catch(reportError);
+  });
+  document.getElementById("portfolio-visibility").addEventListener("change", () => {
+    syncPortfolioClientAccessVisibility();
+    if (document.getElementById("portfolio-visibility").value === "SPECIFIC_CLIENT") {
+      renderPortfolioClientSelector();
+    }
+  });
+  document.getElementById("portfolio-client-search").addEventListener("input", () => {
+    renderPortfolioClientSelector();
+  });
+  document.getElementById("portfolio-client-list").addEventListener("change", (event) => {
+    const checkbox = event.target.closest('input[type="checkbox"]');
+    if (!checkbox) return;
+    if (checkbox.checked) portfolioSelectedClientIds.add(checkbox.value);
+    else portfolioSelectedClientIds.delete(checkbox.value);
+    const countEl = document.getElementById("portfolio-client-access-count");
+    if (countEl) countEl.textContent = `${portfolioSelectedClientIds.size} selected`;
   });
   document.getElementById("portfolio-dialog").addEventListener("close", () => {
     clearPortfolioPreview();

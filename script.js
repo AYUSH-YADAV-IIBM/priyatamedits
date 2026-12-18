@@ -256,7 +256,11 @@ function createPortfolioCard(video) {
                 <span class="tag">
                     ${escapeHTML(video.type)}
                 </span>
-                ${video.visibility === "MEMBERS_ONLY" ? '<span class="tag tag-members">Members Only</span>' : ""}
+                ${video.visibility === "MEMBERS_ONLY"
+                    ? '<span class="tag tag-members">Members Only</span>'
+                    : video.visibility === "SPECIFIC_CLIENT"
+                        ? '<span class="tag tag-members">Client Exclusive</span>'
+                        : ""}
             </div>
 
             <h3>

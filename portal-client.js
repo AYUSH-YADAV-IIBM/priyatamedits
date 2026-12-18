@@ -516,8 +516,11 @@ function renderEditingVideos(videos) {
         ? `<video controls playsinline preload="metadata" src="${escapeHTML(video.signedUrl)}" aria-label="${escapeHTML(video.fileName)}"></video>`
         : '<div class="client-editing-video-unavailable">Video temporarily unavailable</div>'}
       <div class="client-editing-video-details">
-        <h3>${escapeHTML(video.fileName)}</h3>
-        <p>${escapeHTML(video.projectTitle)}</p>
+        <div class="inline-badges" style="margin-bottom:6px;">
+          ${video.badgeLabel ? `<span class="status-badge status-members_only">${escapeHTML(video.badgeLabel)}</span>` : ""}
+        </div>
+        <h3>${escapeHTML(video.title || video.fileName)}</h3>
+        <p>${escapeHTML(video.subtitle || video.projectTitle || "")}</p>
         <small>Shared ${escapeHTML(formatDate(video.createdAt))}</small>
       </div>
     </article>`).join("");
@@ -537,20 +540,32 @@ async function loadClientEditingVideos() {
 
   try {
     const projectIds = state.projects.map((project) => project.id);
-    if (!projectIds.length) {
-      renderEditingVideos([]);
-      return;
+    const projectsById = new Map(state.projects.map((project) => [project.id, project]));
+
+    const [deliverablesRes, assignedPortfolioRes] = await Promise.all([
+      projectIds.length
+        ? state.client
+            .from("project_deliverables")
+            .select("id, project_id, file_name, storage_path, created_at")
+            .in("project_id", projectIds)
+            .order("created_at", { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
+      state.client
+        .from("portfolio_items")
+        .select("id, title, category, description, created_for, storage_path, visibility, published, display_order, created_at")
+        .eq("visibility", "SPECIFIC_CLIENT")
+        .eq("published", true)
+        .not("storage_path", "is", null)
+        .order("display_order", { ascending: true })
+        .order("created_at", { ascending: false })
+    ]);
+
+    if (deliverablesRes.error) throw deliverablesRes.error;
+    if (assignedPortfolioRes.error && !["42703", "PGRST204"].includes(assignedPortfolioRes.error.code)) {
+      throw assignedPortfolioRes.error;
     }
 
-    const { data: deliverables, error: deliverablesError } = await state.client
-      .from("project_deliverables")
-      .select("id, project_id, file_name, storage_path, created_at")
-      .in("project_id", projectIds)
-      .order("created_at", { ascending: false });
-    if (deliverablesError) throw deliverablesError;
-
-    const projectsById = new Map(state.projects.map((project) => [project.id, project]));
-    const videos = await Promise.all((deliverables || []).map(async (item) => {
+    const deliverableVideos = await Promise.all((deliverablesRes.data || []).map(async (item) => {
       const location = getDeliverableStorageLocation(item);
       if (!location) return null;
 
@@ -571,14 +586,41 @@ async function loadClientEditingVideos() {
       }
 
       return {
+        title: item.file_name,
         fileName: item.file_name,
-        projectTitle: projectsById.get(item.project_id)?.title || "Client project",
+        subtitle: projectsById.get(item.project_id)?.title || "Client project",
+        badgeLabel: "Project Deliverable",
         createdAt: item.created_at,
         signedUrl: signedUrlError ? null : signed?.signedUrl || null
       };
     }));
 
-    renderEditingVideos(videos.filter(Boolean));
+    const assignedVideos = await Promise.all((assignedPortfolioRes.data || []).map(async (item) => {
+      if (typeof item.storage_path !== "string" || !item.storage_path.startsWith("portfolio/")) return null;
+      const { data: signed, error: signedUrlError } = await state.client.storage
+        .from("portfolio-media")
+        .createSignedUrl(item.storage_path, 120);
+      if (signedUrlError) {
+        console.error("Could not create an assigned portfolio video link.", { code: signedUrlError.code });
+      }
+      const catLabel = humanize(item.category);
+      const subtitle = item.created_for
+        ? `${catLabel} · Created for ${item.created_for}`
+        : `${catLabel} · Exclusive showcase`;
+      return {
+        title: item.title,
+        fileName: item.title,
+        subtitle,
+        badgeLabel: "Client Exclusive",
+        createdAt: item.created_at,
+        signedUrl: signedUrlError ? null : signed?.signedUrl || null
+      };
+    }));
+
+    const combined = [...assignedVideos.filter(Boolean), ...deliverableVideos.filter(Boolean)]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    renderEditingVideos(combined);
   } finally {
     editingVideosLoading = false;
     refreshButton.disabled = false;

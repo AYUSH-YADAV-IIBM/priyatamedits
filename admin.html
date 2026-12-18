@@ -298,7 +298,7 @@
 
         <section class="portal-view" id="admin-view-portfolio" aria-labelledby="portfolio-title" hidden>
           <div class="section-heading"><div><p class="eyebrow">SELECTED WORK</p><h2 id="portfolio-title">Portfolio content</h2></div><button class="button button-primary" id="portfolio-add-button" type="button" data-open-portfolio>Add work <span aria-hidden="true">＋</span></button></div>
-          <p class="section-note">PUBLIC videos appear on the homepage for anyone. MEMBERS_ONLY videos require a signed-in user. DRAFT / UNPUBLISHED videos stay hidden from everyone; the Storage bucket remains private.</p>
+          <p class="section-note">PUBLIC videos appear on the homepage for anyone. MEMBERS_ONLY videos require any signed-in user. SPECIFIC_CLIENT videos appear only to the customers you select. PRIVATE / DRAFT videos stay hidden from customers; the Storage bucket remains private.</p>
           <p class="form-note" id="portfolio-schema-warning" role="status" hidden>The private portfolio migration is pending. Portfolio uploads are temporarily unavailable; other admin tools remain available.</p>
           <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Work</th><th>Category</th><th>Media</th><th>Visibility</th><th>Order</th><th></th></tr></thead><tbody id="portfolio-table"></tbody></table></div></div>
         </section>
@@ -459,12 +459,23 @@
           <label for="portfolio-visibility">Visibility</label>
           <select id="portfolio-visibility" name="visibility" required>
             <option value="DRAFT">DRAFT / UNPUBLISHED</option>
+            <option value="PRIVATE">PRIVATE (Admin only)</option>
             <option value="MEMBERS_ONLY">MEMBERS_ONLY</option>
+            <option value="SPECIFIC_CLIENT">Specific Client</option>
             <option value="PUBLIC">PUBLIC</option>
           </select>
         </div>
       </div>
-      <p class="form-note">DRAFT / UNPUBLISHED hides this video from everyone. MEMBERS_ONLY restricts playback to signed-in users through authenticated server and Storage checks. PUBLIC shows this video on the homepage via short-lived links. Replacements retain previous stored files as backups.</p>
+      <div class="portfolio-client-access-panel" id="portfolio-client-access-panel" hidden>
+        <div class="portfolio-client-access-head">
+          <label for="portfolio-client-search">Authorized clients</label>
+          <small id="portfolio-client-access-count">0 selected</small>
+        </div>
+        <input id="portfolio-client-search" type="search" maxlength="120" placeholder="Search clients by name or email…">
+        <div class="portfolio-client-list" id="portfolio-client-list" role="group" aria-label="Select authorized clients"></div>
+        <p class="form-note">Only the checked customers can view this video and access its private Storage URL. Uncheck any client to revoke access on save.</p>
+      </div>
+      <p class="form-note">DRAFT / PRIVATE hides this video from customers (PRIVATE is visible only to Admin). MEMBERS_ONLY restricts playback to signed-in users. Specific Client shares access strictly with selected customers. PUBLIC shows this video on the homepage via short-lived links.</p>
       <div class="dialog-actions"><button class="button button-quiet" type="button" data-close-dialog>Cancel</button><button class="button button-primary" type="submit">Save work</button></div>
       <div class="form-feedback" id="portfolio-form-feedback" role="status" aria-live="polite"></div>
     </form>
