@@ -18,23 +18,34 @@ const state = {
   user: null,
   profile: null,
   clients: [],
+  bookings: [],
+  paymentRequests: [],
+  paymentHistory: [],
+  bookingsSchemaPending: false,
   projects: [],
   requests: [],
   revisions: [],
   portfolio: [],
   portfolioSchemaPending: false,
+  feedback: [],
+  feedbackSchemaPending: false,
   notifications: [],
   currentView: "overview",
-  messageProjectId: null
+  messageProjectId: null,
+  activeBookingId: null
 };
 
 const pageTitles = {
   overview: "Studio overview",
+  bookings: "Project requests & orders",
+  "payment-requests": "Create payment request",
+  "payment-history": "Payment history",
   clients: "Client directory",
   projects: "Project management",
   requests: "Service requests",
   revisions: "Revisions & messages",
   portfolio: "Portfolio content",
+  feedback: "Client feedback",
   notifications: "Studio notifications",
   broadcasts: "Broadcast notifications",
   settings: "Account settings"
@@ -114,6 +125,12 @@ function renderOverview() {
   const active = state.projects.filter((project) =>
     ["in_progress", "review"].includes(project.status)
   ).length;
+  const bookingMetric = document.getElementById("metric-bookings");
+  if (bookingMetric) {
+    bookingMetric.textContent = state.bookingsSchemaPending
+      ? "—"
+      : String(state.bookings.filter((b) => !["cancelled", "refunded"].includes(b.order_status)).length);
+  }
   document.getElementById("metric-clients").textContent = String(state.clients.length);
   document.getElementById("metric-active").textContent = String(active);
   document.getElementById("metric-completed").textContent =
@@ -319,13 +336,405 @@ function updateBroadcastAudienceControls() {
   projectSelect.required = needsProject;
 }
 
+function formatInrPaise(paise, fallback = "Pending Quote") {
+  if (paise === null || paise === undefined) return fallback;
+  return `INR ${(Number(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function getPaymentTypeLabel(pr) {
+  if (!pr) return "Custom Payment";
+  if (pr.payment_type === "advance") {
+    return pr.advance_percentage ? `Advance (${Number(pr.advance_percentage)}%)` : "Advance Payment";
+  }
+  if (pr.payment_type === "balance") return "Remaining Balance";
+  return "Full Payment";
+}
+
+function defaultExpirationLocalInput() {
+  const dt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+function computePaymentRequestBreakdown() {
+  const bookingId = document.getElementById("pr-booking-select")?.value || "";
+  const booking = state.bookings.find((b) => b.id === bookingId) || null;
+  const totalInr = Number(document.getElementById("pr-total-inr")?.value || 0);
+  const totalPaise = Number.isFinite(totalInr) && totalInr > 0 ? Math.round(totalInr * 100) : 0;
+  const alreadyPaidPaise = booking ? Math.max(0, Number(booking.amount_paid_paise || 0)) : 0;
+  const maxRemainingPaise = Math.max(0, totalPaise - alreadyPaidPaise);
+  const paymentType = document.getElementById("pr-payment-type")?.value || "full";
+  const advMode = document.getElementById("pr-advance-mode")?.value || "amount";
+  const advVal = Number(document.getElementById("pr-advance-value")?.value || 0);
+
+  let payablePaise = 0;
+  let advancePct = null;
+
+  if (paymentType === "full") {
+    payablePaise = maxRemainingPaise || totalPaise;
+  } else if (paymentType === "balance") {
+    payablePaise = maxRemainingPaise;
+  } else if (paymentType === "advance") {
+    if (advMode === "percent") {
+      const clampedPct = Number.isFinite(advVal) && advVal > 0 ? Math.min(100, advVal) : 0;
+      advancePct = clampedPct || null;
+      payablePaise = Math.round((totalPaise * clampedPct) / 100);
+    } else {
+      payablePaise = Number.isFinite(advVal) && advVal > 0 ? Math.round(advVal * 100) : 0;
+      if (totalPaise > 0 && payablePaise > 0) {
+        advancePct = Number(((payablePaise / totalPaise) * 100).toFixed(2));
+      }
+    }
+    if (maxRemainingPaise > 0 && payablePaise > maxRemainingPaise) {
+      payablePaise = maxRemainingPaise;
+    }
+  }
+
+  const remainingAfterPaise = Math.max(0, totalPaise - alreadyPaidPaise - payablePaise);
+  return {
+    booking,
+    paymentType,
+    advancePct,
+    totalPaise,
+    alreadyPaidPaise,
+    payablePaise,
+    remainingAfterPaise
+  };
+}
+
+function updatePaymentRequestPreviewMetrics() {
+  const typeEl = document.getElementById("pr-payment-type");
+  const advControls = document.getElementById("pr-advance-controls");
+  const advMode = document.getElementById("pr-advance-mode")?.value || "amount";
+  const advLabel = document.getElementById("pr-advance-value-label");
+  if (advControls && typeEl) {
+    advControls.hidden = typeEl.value !== "advance";
+  }
+  if (advLabel) {
+    advLabel.textContent = advMode === "percent" ? "Advance Percentage (%)" : "Advance Amount (INR)";
+  }
+
+  const calc = computePaymentRequestBreakdown();
+  const totalEl = document.getElementById("pr-summary-total");
+  const paidEl = document.getElementById("pr-summary-paid");
+  const payableEl = document.getElementById("pr-summary-payable");
+  const remEl = document.getElementById("pr-summary-remaining");
+
+  if (totalEl) totalEl.textContent = formatInrPaise(calc.totalPaise, "INR 0.00");
+  if (paidEl) paidEl.textContent = formatInrPaise(calc.alreadyPaidPaise, "INR 0.00");
+  if (payableEl) payableEl.textContent = formatInrPaise(calc.payablePaise, "INR 0.00");
+  if (remEl) remEl.textContent = formatInrPaise(calc.remainingAfterPaise, "INR 0.00");
+}
+
+function populatePaymentRequestSelectors(preferredBookingId = null) {
+  const custSelect = document.getElementById("pr-customer-select");
+  const bookSelect = document.getElementById("pr-booking-select");
+  const expInput = document.getElementById("pr-expires-at");
+  if (!custSelect || !bookSelect) return;
+
+  if (expInput && !expInput.value) {
+    expInput.value = defaultExpirationLocalInput();
+  }
+
+  if (preferredBookingId) {
+    const matchedBooking = state.bookings.find((b) => b.id === preferredBookingId);
+    if (matchedBooking) {
+      custSelect.dataset.pendingCustomer = matchedBooking.client_id;
+      bookSelect.dataset.pendingBooking = matchedBooking.id;
+    }
+  }
+
+  const prevCustomer = custSelect.dataset.pendingCustomer || custSelect.value || "";
+  delete custSelect.dataset.pendingCustomer;
+
+  const customerMap = new Map();
+  state.clients.forEach((c) => customerMap.set(c.id, { id: c.id, name: c.full_name || c.email || "Client", email: c.email || "" }));
+  state.bookings.forEach((b) => {
+    if (!customerMap.has(b.client_id)) {
+      customerMap.set(b.client_id, { id: b.client_id, name: b.client_name || b.client_email, email: b.client_email || "" });
+    }
+  });
+
+  const customers = Array.from(customerMap.values());
+  custSelect.innerHTML = '<option value="">Select customer account</option>' + customers
+    .map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)} (${escapeHTML(c.email)})</option>`)
+    .join("");
+
+  if (prevCustomer && customerMap.has(prevCustomer)) {
+    custSelect.value = prevCustomer;
+  }
+
+  const selectedCustomerId = custSelect.value;
+  const eligibleBookings = selectedCustomerId
+    ? state.bookings.filter((b) => b.client_id === selectedCustomerId)
+    : state.bookings;
+
+  const prevBooking = bookSelect.dataset.pendingBooking || bookSelect.value || "";
+  delete bookSelect.dataset.pendingBooking;
+
+  bookSelect.innerHTML = '<option value="">Select customer project request</option>' + eligibleBookings
+    .map((b) => {
+      const quoteStr = b.total_quoted_paise ? formatInrPaise(b.total_quoted_paise) : "Unquoted";
+      return `<option value="${escapeHTML(b.id)}">${escapeHTML(b.booking_code)} · ${escapeHTML(b.project_title)} (${escapeHTML(quoteStr)})</option>`;
+    }).join("");
+
+  if (prevBooking && eligibleBookings.some((b) => b.id === prevBooking)) {
+    bookSelect.value = prevBooking;
+  }
+
+  const currentBooking = state.bookings.find((b) => b.id === bookSelect.value);
+  const totalInput = document.getElementById("pr-total-inr");
+  if (currentBooking && totalInput && !totalInput.value && currentBooking.total_quoted_paise) {
+    totalInput.value = Math.round(currentBooking.total_quoted_paise / 100);
+  }
+  updatePaymentRequestPreviewMetrics();
+}
+
+function renderBookings() {
+  const warning = document.getElementById("bookings-schema-warning");
+  const countBadge = document.getElementById("admin-bookings-count");
+  const table = document.getElementById("bookings-table");
+  if (warning) warning.hidden = !state.bookingsSchemaPending;
+
+  const activeBookings = state.bookings.filter((b) => !["completed", "cancelled", "refunded"].includes(b.order_status));
+  if (countBadge) {
+    countBadge.textContent = String(activeBookings.length);
+    countBadge.hidden = activeBookings.length === 0;
+  }
+  if (!table) return;
+  if (state.bookingsSchemaPending) {
+    table.innerHTML = noRows("Booking system migration is pending.", 8);
+    return;
+  }
+
+  const payFilter = document.getElementById("booking-payment-filter")?.value || "";
+  const orderFilter = document.getElementById("booking-order-filter")?.value || "";
+  const rows = state.bookings.filter((b) => {
+    const matchesPay = !payFilter || b.payment_status === payFilter;
+    const matchesOrder = !orderFilter || b.order_status === orderFilter;
+    return matchesPay && matchesOrder && matchesSearch(
+      b.booking_code, b.client_name, b.client_email, b.project_title, b.service_type, b.whatsapp_number
+    );
+  });
+
+  table.innerHTML = rows.length
+    ? rows.map((b) => {
+      const quoted = b.total_quoted_paise;
+      const paid = Number(b.amount_paid_paise || 0);
+      const rem = quoted ? Math.max(0, quoted - paid) : null;
+      return `
+      <tr>
+        <td><strong>${escapeHTML(b.booking_code)}</strong><small class="table-subtext">${escapeHTML(formatDate(b.created_at))}</small></td>
+        <td><strong>${escapeHTML(b.client_name)}</strong><small class="table-subtext">${escapeHTML(b.client_email)}</small></td>
+        <td><strong>${escapeHTML(b.project_title)}</strong><small class="table-subtext">${escapeHTML(b.service_type)}</small></td>
+        <td>
+          <strong>${escapeHTML(formatInrPaise(quoted))}</strong>
+          <small class="table-subtext">Paid: ${escapeHTML(formatInrPaise(paid, "INR 0.00"))} ${rem !== null ? `· Bal: ${escapeHTML(formatInrPaise(rem))}` : ""}</small>
+        </td>
+        <td>${statusBadge(b.payment_status)}</td>
+        <td>${statusBadge(b.order_status)}</td>
+        <td>
+          <small class="table-subtext">Pref: ${escapeHTML(b.preferred_deadline ? formatDate(b.preferred_deadline) : "Flexible")}</small>
+          <small class="table-subtext">Exp: ${escapeHTML(b.expected_delivery_date ? formatDate(b.expected_delivery_date) : "Unset")}</small>
+        </td>
+        <td class="table-actions">
+          <button class="text-button" type="button" data-action="manage-booking" data-id="${escapeHTML(b.id)}">Manage</button>
+          <button class="text-button" type="button" data-action="quote-booking" data-id="${escapeHTML(b.id)}">Send Quote</button>
+        </td>
+      </tr>`;
+    }).join("")
+    : noRows("No project requests match these filters.", 8);
+}
+
+function renderPaymentRequests() {
+  const warning = document.getElementById("pr-schema-warning");
+  const table = document.getElementById("payment-requests-table");
+  const prBadge = document.getElementById("admin-pr-count");
+  if (warning) warning.hidden = !state.bookingsSchemaPending;
+
+  const openPrCount = state.paymentRequests.filter((r) => ["sent", "accepted", "failed"].includes(r.status)).length;
+  if (prBadge) {
+    prBadge.textContent = String(openPrCount);
+    prBadge.hidden = openPrCount === 0;
+  }
+
+  populatePaymentRequestSelectors();
+  if (!table) return;
+  if (state.bookingsSchemaPending) {
+    table.innerHTML = noRows("Payment requests table migration is pending.", 7);
+    return;
+  }
+
+  const bookingsById = new Map(state.bookings.map((b) => [b.id, b]));
+  const rows = state.paymentRequests.filter((r) => {
+    const b = bookingsById.get(r.booking_id);
+    return matchesSearch(r.request_code, b?.booking_code, b?.client_name, b?.client_email, b?.project_title, r.instructions);
+  });
+
+  table.innerHTML = rows.length
+    ? rows.map((r) => {
+      const b = bookingsById.get(r.booking_id);
+      return `
+        <tr>
+          <td><strong>${escapeHTML(r.request_code)}</strong><small class="table-subtext">${escapeHTML(b?.booking_code || "—")} · ${escapeHTML(b?.project_title || "Project")}</small></td>
+          <td><strong>${escapeHTML(b?.client_name || "Client")}</strong><small class="table-subtext">${escapeHTML(b?.client_email || "")}</small></td>
+          <td><strong>${escapeHTML(formatInrPaise(r.payable_amount_paise))}</strong><small class="table-subtext">Total: ${escapeHTML(formatInrPaise(r.total_project_paise))}</small></td>
+          <td>${escapeHTML(formatInrPaise(r.remaining_balance_paise))}</td>
+          <td><strong>${escapeHTML(getPaymentTypeLabel(r))}</strong><small class="table-subtext">Exp: ${escapeHTML(formatDateTime(r.expires_at))}</small></td>
+          <td>${statusBadge(r.status)}<small class="table-subtext">Client: ${escapeHTML(humanize(r.client_decision))}</small></td>
+          <td>${statusBadge(r.email_status)}</td>
+        </tr>`;
+    }).join("")
+    : noRows("No payment requests sent yet.", 7);
+}
+
+function renderPaymentHistory() {
+  const table = document.getElementById("payment-history-table");
+  if (!table) return;
+  if (state.bookingsSchemaPending) {
+    table.innerHTML = noRows("Payment history table migration is pending.", 10);
+    return;
+  }
+
+  const statusFilter = document.getElementById("payment-history-status-filter")?.value || "";
+  const receiptFilter = document.getElementById("payment-history-receipt-filter")?.value || "";
+  const bookingsById = new Map(state.bookings.map((b) => [b.id, b]));
+  const requestsById = new Map(state.paymentRequests.map((r) => [r.id, r]));
+
+  const rows = state.paymentHistory.filter((p) => {
+    const b = bookingsById.get(p.booking_id);
+    const pr = requestsById.get(p.payment_request_id);
+    const matchesStatus = !statusFilter || p.status === statusFilter;
+    const matchesReceipt = !receiptFilter || p.receipt_email_status === receiptFilter;
+    return matchesStatus && matchesReceipt && matchesSearch(
+      b?.client_name, b?.client_email, b?.booking_code, b?.project_title,
+      pr?.request_code, p.razorpay_payment_id, p.razorpay_order_id
+    );
+  });
+
+  table.innerHTML = rows.length
+    ? rows.map((p) => {
+      const b = bookingsById.get(p.booking_id);
+      const totalQuoted = p.total_project_paise ?? b?.total_quoted_paise;
+      const remBalance = p.remaining_balance_after_paise;
+      const canResend = ["captured", "partially_refunded"].includes(p.status) && Boolean(p.razorpay_payment_id);
+      return `
+        <tr>
+          <td><strong>${escapeHTML(b?.client_name || "Client")}</strong><small class="table-subtext">${escapeHTML(b?.client_email || "")}</small></td>
+          <td><strong>${escapeHTML(b?.project_title || "Project")}</strong><small class="table-subtext">${escapeHTML(b?.booking_code || "—")}</small></td>
+          <td>${escapeHTML(formatInrPaise(totalQuoted))}</td>
+          <td><strong>${escapeHTML(formatInrPaise(p.amount_paise))}</strong></td>
+          <td>${escapeHTML(remBalance !== null && remBalance !== undefined ? formatInrPaise(remBalance) : "—")}</td>
+          <td><small class="mono-id">${escapeHTML(p.razorpay_payment_id || "Pending")}</small></td>
+          <td><small class="mono-id">${escapeHTML(p.razorpay_order_id || "—")}</small></td>
+          <td>${escapeHTML(formatDateTime(p.created_at))}</td>
+          <td>${statusBadge(p.status)}${p.failure_reason ? `<small class="table-subtext">${escapeHTML(p.failure_reason)}</small>` : ""}</td>
+          <td>
+            ${statusBadge(p.receipt_email_status)}
+            ${canResend ? `<button class="text-button" type="button" data-action="resend-receipt" data-id="${escapeHTML(p.id)}" data-booking="${escapeHTML(p.booking_id)}">Resend</button>` : ""}
+          </td>
+        </tr>`;
+    }).join("")
+    : noRows("No payment transactions match these filters.", 10);
+}
+
+function renderFeedbackModeration() {
+  const warning = document.getElementById("feedback-schema-warning");
+  const countBadge = document.getElementById("admin-feedback-count");
+  const table = document.getElementById("feedback-moderation-table");
+  if (warning) warning.hidden = !state.feedbackSchemaPending;
+
+  const pendingCount = state.feedback.filter((f) => f.status === "pending").length;
+  if (countBadge) {
+    countBadge.textContent = String(pendingCount);
+    countBadge.hidden = pendingCount === 0;
+  }
+  if (!table) return;
+  if (state.feedbackSchemaPending) {
+    table.innerHTML = noRows("Client feedback table migration is pending.", 7);
+    return;
+  }
+
+  const filterStatus = document.getElementById("feedback-status-filter")?.value || "";
+  const clientsById = new Map(state.clients.map((c) => [c.id, c]));
+  const rows = state.feedback.filter((item) => {
+    const profile = clientsById.get(item.customer_id);
+    const matchesStatus = !filterStatus || item.status === filterStatus;
+    return matchesStatus && matchesSearch(
+      item.display_name, item.category, item.message, profile?.full_name, profile?.email
+    );
+  });
+
+  table.innerHTML = rows.length
+    ? rows.map((item) => {
+      const profile = clientsById.get(item.customer_id);
+      const starsText = "★".repeat(Math.min(5, Math.max(1, Number(item.rating) || 5)));
+      return `
+        <tr>
+          <td><strong>${escapeHTML(profile?.full_name || "Verified Account")}</strong><small class="table-subtext">${escapeHTML(profile?.email || item.customer_id)}</small></td>
+          <td><strong>${escapeHTML(item.display_name)}</strong><small class="table-subtext">${escapeHTML(item.category)}</small></td>
+          <td><span style="color:var(--portal-gold);letter-spacing:1px;">${starsText}</span> <small>(${Number(item.rating)}/5)</small></td>
+          <td style="max-width:340px;">${escapeHTML(item.message)}${item.moderation_note ? `<small class="table-subtext">Note: ${escapeHTML(item.moderation_note)}</small>` : ""}</td>
+          <td>${escapeHTML(formatDateTime(item.created_at))}</td>
+          <td>${statusBadge(item.status)}</td>
+          <td class="table-actions">
+            ${item.status !== "approved" ? `<button class="text-button" type="button" data-action="approve-feedback" data-id="${escapeHTML(item.id)}">Approve</button>` : ""}
+            ${item.status !== "rejected" ? `<button class="text-button danger-text" type="button" data-action="reject-feedback" data-id="${escapeHTML(item.id)}">Reject</button>` : ""}
+            <button class="text-button danger-text" type="button" data-action="delete-feedback" data-id="${escapeHTML(item.id)}">Delete</button>
+          </td>
+        </tr>`;
+    }).join("")
+    : noRows("No feedback entries match this filter.", 7);
+}
+
+async function moderateFeedback(feedbackId, nextStatus) {
+  const item = state.feedback.find((f) => f.id === feedbackId);
+  if (!item) return;
+  let note = "";
+  if (nextStatus === "rejected") {
+    note = window.prompt("Optional moderation note (internal, hidden from public):", item.moderation_note || "") ?? "";
+  }
+  const { error } = await state.client
+    .from("client_feedback")
+    .update({
+      status: nextStatus,
+      moderation_note: note.trim().slice(0, 500),
+      moderated_by: state.user.id,
+      moderated_at: new Date().toISOString()
+    })
+    .eq("id", feedbackId);
+  if (error) {
+    showNotice(error.message || "Could not update feedback status.", "error");
+    return;
+  }
+  showNotice(`Feedback marked ${nextStatus}.`);
+  await loadData();
+}
+
+async function deleteFeedbackItem(feedbackId) {
+  const item = state.feedback.find((f) => f.id === feedbackId);
+  if (!item) return;
+  if (!window.confirm(`Permanently delete feedback from "${item.display_name}"?`)) return;
+  const { error } = await state.client.from("client_feedback").delete().eq("id", feedbackId);
+  if (error) {
+    showNotice(error.message || "Could not delete feedback.", "error");
+    return;
+  }
+  showNotice("Feedback entry removed.");
+  await loadData();
+}
+
 function renderAll() {
   renderOverview();
+  renderBookings();
+  renderPaymentRequests();
+  renderPaymentHistory();
   renderClients();
   renderProjects();
   renderRequests();
   renderRevisions();
   renderPortfolio();
+  renderFeedbackModeration();
   renderNotifications();
   renderBroadcastTargets();
 }
@@ -374,6 +783,42 @@ async function loadData() {
     state.portfolio = portfolioResult.data || [];
     state.portfolioSchemaPending = false;
   }
+
+  const [bookingsRes, prRes, phRes] = await Promise.all([
+    state.client.from("bookings").select("*").order("created_at", { ascending: false }).limit(250),
+    state.client.from("payment_requests").select("*").order("created_at", { ascending: false }).limit(250),
+    state.client.from("booking_payments").select("*").order("created_at", { ascending: false }).limit(300)
+  ]);
+
+  if (bookingsRes.error && ["42P01", "PGRST205"].includes(bookingsRes.error.code)) {
+    state.bookings = [];
+    state.paymentRequests = [];
+    state.paymentHistory = [];
+    state.bookingsSchemaPending = true;
+  } else if (bookingsRes.error) {
+    throw bookingsRes.error;
+  } else {
+    state.bookings = bookingsRes.data || [];
+    state.paymentRequests = prRes.error ? [] : (prRes.data || []);
+    state.paymentHistory = phRes.error ? [] : (phRes.data || []);
+    state.bookingsSchemaPending = false;
+  }
+
+  const fbRes = await state.client
+    .from("client_feedback")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(250);
+  if (fbRes.error && ["42P01", "PGRST205"].includes(fbRes.error.code)) {
+    state.feedback = [];
+    state.feedbackSchemaPending = true;
+  } else if (fbRes.error) {
+    throw fbRes.error;
+  } else {
+    state.feedback = fbRes.data || [];
+    state.feedbackSchemaPending = false;
+  }
+
   renderAll();
 }
 
@@ -400,6 +845,521 @@ function populateProjectClientOptions(selectedId = "") {
     state.clients.map((client) =>
       `<option value="${escapeHTML(client.id)}" ${client.id === selectedId ? "selected" : ""}>${escapeHTML(client.full_name || client.email || "Client")} · ${escapeHTML(client.email || "")}</option>`
     ).join("");
+}
+
+async function callAdminEdgeAction(fnName, payload) {
+  const token = await ensureValidUploadAccessToken();
+  const publishableKey = window.PRIYATAM_SUPABASE_CONFIG?.publishableKey;
+  if (!publishableKey) throw new Error("Missing configuration.");
+  const res = await fetch(`https://fsigcsdmaerpvyqyszwx.supabase.co/functions/v1/${fnName}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`,
+      "apikey": publishableKey
+    },
+    body: JSON.stringify(payload)
+  });
+  let body = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+  if (!res.ok) throw new Error(body?.error || `Operation failed (${res.status}).`);
+  return body;
+}
+
+function validateAndBuildPaymentRequestPayload() {
+  const feedback = document.getElementById("pr-form-feedback");
+  const calc = computePaymentRequestBreakdown();
+  if (!calc.booking) {
+    setFeedback(feedback, "Select a customer and their project / booking.", "error");
+    return null;
+  }
+  if (!Number.isInteger(calc.totalPaise) || calc.totalPaise < 100) {
+    setFeedback(feedback, "Enter a valid total project amount in INR (whole number).", "error");
+    return null;
+  }
+  if (!Number.isInteger(calc.payablePaise) || calc.payablePaise < 100) {
+    setFeedback(feedback, "Amount payable now must be at least INR 1.00.", "error");
+    return null;
+  }
+  const expiresRaw = document.getElementById("pr-expires-at")?.value || "";
+  const expiresDate = new Date(expiresRaw);
+  if (Number.isNaN(expiresDate.getTime()) || expiresDate.getTime() <= Date.now()) {
+    setFeedback(feedback, "Select a future quotation expiration date and time.", "error");
+    return null;
+  }
+  const instructions = (document.getElementById("pr-instructions")?.value || "").trim();
+  return {
+    booking: calc.booking,
+    calc,
+    payload: {
+      action: "send_payment_request",
+      booking_id: calc.booking.id,
+      total_project_paise: calc.totalPaise,
+      payment_type: calc.paymentType,
+      advance_percentage: calc.advancePct,
+      payable_amount_paise: calc.payablePaise,
+      instructions: instructions || null,
+      expires_at: expiresDate.toISOString()
+    }
+  };
+}
+
+function previewPaymentRequest() {
+  setFeedback(document.getElementById("pr-form-feedback"), "");
+  const built = validateAndBuildPaymentRequestPayload();
+  if (!built) return;
+  const { booking, calc, payload } = built;
+  const expiresText = formatDateTime(payload.expires_at);
+  const previewType = calc.paymentType === "advance"
+    ? `Advance Payment${calc.advancePct ? ` (${calc.advancePct}%)` : ""}`
+    : calc.paymentType === "balance"
+      ? "Remaining Balance"
+      : "Full Payment";
+
+  const container = document.getElementById("pr-preview-content");
+  if (container) {
+    container.innerHTML = `
+      <div class="preview-email-box">
+        <span class="eyebrow">IN-APP NOTIFICATION PREVIEW (FOR ${escapeHTML(booking.client_name)})</span>
+        <h4>Payment request — ${escapeHTML(booking.project_title)}</h4>
+        <p>Custom quotation: Total ${escapeHTML(formatInrPaise(calc.totalPaise))} | Payable Now: ${escapeHTML(formatInrPaise(calc.payablePaise))} | Remaining Balance: ${escapeHTML(formatInrPaise(calc.remainingAfterPaise))}. Open My Payments to review and pay.</p>
+      </div>
+      <div class="preview-email-box">
+        <span class="eyebrow">EMAIL PREVIEW (FROM: Priyatam Edits &lt;notifications@priyatamedits.in&gt; TO: ${escapeHTML(booking.client_email)})</span>
+        <h4>Subject: Payment Request — ${escapeHTML(booking.project_title)}</h4>
+        <p><strong>Booking ID:</strong> ${escapeHTML(booking.booking_code)} &nbsp;|&nbsp; <strong>Type:</strong> ${escapeHTML(previewType)}</p>
+        <p><strong>Total Quotation:</strong> ${escapeHTML(formatInrPaise(calc.totalPaise))} &nbsp;|&nbsp; <strong>Payable Now:</strong> <span class="gold-amount">${escapeHTML(formatInrPaise(calc.payablePaise))}</span> &nbsp;|&nbsp; <strong>Remaining Balance:</strong> ${escapeHTML(formatInrPaise(calc.remainingAfterPaise))}</p>
+        <p><strong>Expires:</strong> ${escapeHTML(expiresText)}</p>
+        ${payload.instructions ? `<p><strong>Studio Instructions:</strong> ${escapeHTML(payload.instructions)}</p>` : ""}
+        <p><span class="button button-primary" style="display:inline-flex;pointer-events:none;">Pay Now (Secure Dashboard Link) →</span></p>
+      </div>`;
+  }
+  showDialog(document.getElementById("pr-preview-dialog"));
+}
+
+async function sendPaymentRequestSubmit() {
+  const feedback = document.getElementById("pr-form-feedback");
+  const built = validateAndBuildPaymentRequestPayload();
+  if (!built) return;
+  const submitBtn = document.getElementById("pr-send-btn");
+  const confirmBtn = document.getElementById("pr-preview-confirm-send");
+  if (submitBtn) submitBtn.disabled = true;
+  if (confirmBtn) confirmBtn.disabled = true;
+  setFeedback(feedback, "Saving custom quotation & sending client notification + email…");
+
+  try {
+    const res = await callAdminEdgeAction("booking-admin-action", built.payload);
+    closeDialog(document.getElementById("pr-preview-dialog"));
+    const emailMsg = res.email_status === "sent"
+      ? "In-app notification & email sent to customer."
+      : "In-app notification saved (email delivery skipped or pending Resend config).";
+    setFeedback(feedback, `Payment request ${res.payment_request?.request_code || ""} created. ${emailMsg}`, "success");
+    showNotice(`Payment request ${res.payment_request?.request_code || ""} dispatched.`);
+    document.getElementById("pr-instructions").value = "";
+    document.getElementById("pr-advance-value").value = "";
+    await loadData();
+  } catch (err) {
+    setFeedback(feedback, err?.message || "Could not send payment request.", "error");
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
+    if (confirmBtn) confirmBtn.disabled = false;
+  }
+}
+
+async function resendPaymentReceipt(button) {
+  const paymentId = button.dataset.id;
+  const bookingId = button.dataset.booking;
+  if (!paymentId || !bookingId) return;
+  button.disabled = true;
+  try {
+    const res = await callAdminEdgeAction("booking-admin-action", {
+      action: "resend_receipt",
+      booking_id: bookingId,
+      payment_id: paymentId
+    });
+    showNotice(res.ok ? "Payment receipt email re-sent." : "Receipt email delivery failed.");
+    await loadData();
+  } catch (err) {
+    showNotice(err?.message || "Could not resend receipt.", "error");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function openCreatePaymentRequestForBooking(bookingId) {
+  closeDialog(document.getElementById("booking-manage-dialog"));
+  switchView("payment-requests");
+  populatePaymentRequestSelectors(bookingId);
+  const booking = state.bookings.find((b) => b.id === bookingId);
+  const totalInput = document.getElementById("pr-total-inr");
+  const typeSelect = document.getElementById("pr-payment-type");
+  if (booking && totalInput) {
+    totalInput.value = booking.total_quoted_paise ? Math.round(booking.total_quoted_paise / 100) : "";
+    if (typeSelect && Number(booking.amount_paid_paise || 0) > 0 && booking.total_quoted_paise) {
+      typeSelect.value = "balance";
+    } else if (typeSelect) {
+      typeSelect.value = "full";
+    }
+  }
+  updatePaymentRequestPreviewMetrics();
+}
+
+async function loadAdminBookingMessages(bookingId) {
+  const list = document.getElementById("admin-booking-messages");
+  if (!list) return;
+  list.innerHTML = emptyState("Loading order conversation…");
+  const { data, error } = await state.client
+    .from("booking_messages")
+    .select("id, sender_id, body, created_at")
+    .eq("booking_id", bookingId)
+    .order("created_at", { ascending: true });
+  if (error) {
+    list.innerHTML = emptyState("Could not load messages.");
+    return;
+  }
+  list.innerHTML = data.length
+    ? data.map((m) => `
+      <article class="message-bubble ${m.sender_id === state.user.id ? "is-mine" : ""}">
+        <p>${escapeHTML(m.body)}</p>
+        <time>${m.sender_id === state.user.id ? "Priyatam Edits" : "Client"} · ${escapeHTML(formatDateTime(m.created_at))}</time>
+      </article>`).join("")
+    : emptyState("No messages on this order yet.");
+  list.scrollTop = list.scrollHeight;
+}
+
+async function openBookingManageDialog(bookingId) {
+  const booking = state.bookings.find((b) => b.id === bookingId);
+  if (!booking) return;
+
+  state.activeBookingId = booking.id;
+  document.getElementById("booking-manage-code").textContent = `ORDER ${booking.booking_code}`;
+  document.getElementById("booking-manage-title").textContent = `${booking.project_title}`;
+  document.getElementById("manage-booking-id").value = booking.id;
+  document.getElementById("manage-order-status").value = booking.order_status;
+  document.getElementById("manage-delivery-date").value = booking.expected_delivery_date || "";
+  const paidPaise = Number(booking.amount_paid_paise || 0);
+  document.getElementById("manage-quote-readonly").value = booking.total_quoted_paise
+    ? `${formatInrPaise(booking.total_quoted_paise)} (Paid: ${formatInrPaise(paidPaise, "INR 0.00")})`
+    : "Custom Quote Pending";
+  document.getElementById("manage-payment-status-readonly").value = humanize(booking.payment_status);
+  document.getElementById("manage-admin-notes").value = "";
+  document.getElementById("booking-deliverable-id").value = booking.id;
+  document.getElementById("admin-booking-message-id").value = booking.id;
+  document.getElementById("refund-booking-id").value = booking.id;
+  setFeedback(document.getElementById("booking-update-feedback"), "");
+  setFeedback(document.getElementById("booking-deliverable-feedback"), "");
+  setFeedback(document.getElementById("admin-booking-message-feedback"), "");
+  setFeedback(document.getElementById("booking-refund-feedback"), "");
+
+  const summary = document.getElementById("booking-manage-summary");
+  summary.innerHTML = '<div class="empty-state">Loading booking files &amp; transactions…</div>';
+  showDialog(document.getElementById("booking-manage-dialog"));
+
+  const [notesRes, delivRes, payRes] = await Promise.all([
+    state.client.from("booking_admin_notes").select("notes").eq("booking_id", booking.id).maybeSingle(),
+    state.client.from("booking_deliverables").select("id, file_name, storage_path, created_at").eq("booking_id", booking.id).order("created_at", { ascending: false }),
+    state.client.from("booking_payments").select("*").eq("booking_id", booking.id).order("created_at", { ascending: false })
+  ]);
+
+  document.getElementById("manage-admin-notes").value = notesRes.data?.notes || "";
+
+  const refList = Array.isArray(booking.reference_files) ? booking.reference_files : [];
+  const signedRefs = await Promise.all(refList.map(async (ref) => {
+    if (!ref?.storage_path) return "";
+    const { data } = await state.client.storage.from("booking-files").createSignedUrl(ref.storage_path, 300);
+    return data?.signedUrl
+      ? `<li><a href="${escapeHTML(data.signedUrl)}" target="_blank" rel="noopener noreferrer">${escapeHTML(ref.file_name || "Reference")} ↗</a></li>`
+      : `<li>${escapeHTML(ref.file_name || "Reference")}</li>`;
+  }));
+
+  const digits = String(booking.whatsapp_number || "").replace(/[^\d]/g, "");
+  const waHref = digits ? `https://wa.me/${digits}` : "#";
+  summary.innerHTML = `
+    <div class="project-detail-block" style="margin-bottom:16px;">
+      <p><strong>Client:</strong> ${escapeHTML(booking.client_name)} (${escapeHTML(booking.client_email)}) · <strong>WhatsApp:</strong> <a href="${escapeHTML(waHref)}" target="_blank" rel="noopener noreferrer">${escapeHTML(booking.whatsapp_number)} ↗</a></p>
+      <p><strong>Service:</strong> ${escapeHTML(booking.service_type)} · <strong>Pref. Deadline:</strong> ${escapeHTML(formatDate(booking.preferred_deadline))}</p>
+      <p>${escapeHTML(booking.project_description)}</p>
+      ${booking.special_instructions ? `<p><strong>Instructions:</strong> ${escapeHTML(booking.special_instructions)}</p>` : ""}
+      <h3>Client Reference Files</h3>
+      ${signedRefs.filter(Boolean).length ? `<ul class="deliverable-list">${signedRefs.join("")}</ul>` : emptyState("No reference files uploaded.")}
+    </div>`;
+
+  const delivs = delivRes.data || [];
+  const signedDelivLinks = await Promise.all(delivs.map(async (item) => {
+    const { data } = await state.client.storage.from("booking-files").createSignedUrl(item.storage_path, 180);
+    return `
+      <div class="deliverable-row">
+        <div>
+          ${data?.signedUrl ? `<a href="${escapeHTML(data.signedUrl)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.file_name)} ↗</a>` : `<span>${escapeHTML(item.file_name)}</span>`}
+          <small>Uploaded ${escapeHTML(formatDateTime(item.created_at))}</small>
+        </div>
+        <button class="text-button danger-text" type="button" data-action="delete-booking-deliverable" data-id="${escapeHTML(item.id)}" data-path="${escapeHTML(item.storage_path)}">Delete</button>
+      </div>`;
+  }));
+  document.getElementById("booking-deliverables-list").innerHTML = signedDelivLinks.length
+    ? signedDelivLinks.join("")
+    : emptyState("No final deliverables uploaded for this order.");
+
+  const payments = payRes.data || [];
+  document.getElementById("admin-booking-payments").innerHTML = payments.length
+    ? payments.map((p) => `
+      <article class="stack-item">
+        <div class="stack-item-title">
+          <span>${escapeHTML(formatInrPaise(p.amount_paise))} · ${escapeHTML(humanize(p.status))}</span>
+          <small>${escapeHTML(formatDateTime(p.created_at))}</small>
+        </div>
+        <small>Order: ${escapeHTML(p.razorpay_order_id || "—")} · Payment: ${escapeHTML(p.razorpay_payment_id || "Pending")} ${p.method ? `· ${escapeHTML(p.method.toUpperCase())}` : ""} ${p.razorpay_refund_id ? `· Refund: ${escapeHTML(p.razorpay_refund_id)}` : ""}</small>
+        ${p.failure_reason ? `<small style="color:var(--portal-red);">${escapeHTML(p.failure_reason)}</small>` : ""}
+      </article>`).join("")
+    : emptyState("No Razorpay transactions yet.");
+
+  const capturedPay = payments.find((p) => p.status === "captured");
+  const refundForm = document.getElementById("booking-refund-form");
+  refundForm.hidden = !capturedPay;
+  if (capturedPay) {
+    document.getElementById("refund-amount-inr").value = Math.round(capturedPay.amount_paise / 100);
+    document.getElementById("refund-amount-inr").max = Math.round(capturedPay.amount_paise / 100);
+    document.getElementById("refund-reason").value = "";
+    document.getElementById("refund-confirm-check").checked = false;
+  }
+
+  await loadAdminBookingMessages(booking.id);
+}
+
+async function saveBookingUpdate(event) {
+  event.preventDefault();
+  const bookingId = document.getElementById("manage-booking-id").value;
+  const booking = state.bookings.find((b) => b.id === bookingId);
+  if (!booking) return;
+
+  const feedback = document.getElementById("booking-update-feedback");
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+  const orderStatus = document.getElementById("manage-order-status").value;
+  const deliveryDate = document.getElementById("manage-delivery-date").value || null;
+  const notes = document.getElementById("manage-admin-notes").value;
+  const sendEmail = document.getElementById("manage-send-email").checked;
+
+  const updatePayload = {
+    order_status: orderStatus,
+    expected_delivery_date: deliveryDate
+  };
+
+  submit.disabled = true;
+  setFeedback(feedback, "Saving order update…");
+
+  const [{ error: updErr }, { error: noteErr }] = await Promise.all([
+    state.client.from("bookings").update(updatePayload).eq("id", booking.id),
+    state.client.from("booking_admin_notes").upsert({
+      booking_id: booking.id,
+      notes,
+      updated_by: state.user.id
+    })
+  ]);
+
+  if (updErr || noteErr) {
+    submit.disabled = false;
+    setFeedback(feedback, updErr?.message || noteErr?.message || "Could not update order.", "error");
+    return;
+  }
+
+  if (sendEmail) {
+    const eventMap = {
+      order_confirmed: "order_confirmed",
+      in_progress: "work_started",
+      completed: "project_completed"
+    };
+    const mappedEvent = eventMap[orderStatus];
+    if (mappedEvent) {
+      try {
+        await callAdminEdgeAction("booking-admin-action", {
+          action: "notify_booking_event",
+          booking_id: booking.id,
+          event: mappedEvent,
+          event_nonce: `${orderStatus}:${Date.now()}`
+        });
+      } catch {
+        // DB update already succeeded
+      }
+    }
+  }
+
+  submit.disabled = false;
+  setFeedback(feedback, "Order updated.", "success");
+  showNotice(`Updated order ${booking.booking_code}.`);
+  await loadData();
+  await openBookingManageDialog(booking.id);
+}
+
+async function uploadBookingDeliverable(event) {
+  event.preventDefault();
+  const bookingId = document.getElementById("booking-deliverable-id").value;
+  const booking = state.bookings.find((b) => b.id === bookingId);
+  const input = document.getElementById("booking-deliverable-file");
+  const feedback = document.getElementById("booking-deliverable-feedback");
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+  const file = input.files?.[0];
+  if (!booking || !file) return;
+  if (file.type && !allowedFileTypes.has(file.type)) {
+    setFeedback(feedback, "Unsupported file type.", "error");
+    return;
+  }
+  if (file.size > 1073741824) {
+    setFeedback(feedback, "File exceeds 1 GB limit.", "error");
+    return;
+  }
+
+  submit.disabled = true;
+  setFeedback(feedback, "Uploading private deliverable…");
+  try {
+    const token = await ensureValidUploadAccessToken();
+    const safeName = file.name.replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 90) || "deliverable";
+    const storagePath = `deliverables/${booking.client_id}/${booking.id}/${Date.now()}-${safeName}`;
+
+    if (file.size > portfolioSimpleUploadLimit) {
+      const endpoint = "https://fsigcsdmaerpvyqyszwx.supabase.co/storage/v1/upload/resumable";
+      const pubKey = window.PRIYATAM_SUPABASE_CONFIG?.publishableKey || "";
+      const meta = [
+        `bucketName ${btoa("booking-files")}`,
+        `objectName ${btoa(storagePath)}`,
+        `contentType ${btoa(file.type || "application/octet-stream")}`
+      ].join(",");
+      const initRes = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${token}`,
+          "apikey": pubKey,
+          "Tus-Resumable": "1.0.0",
+          "Upload-Length": String(file.size),
+          "Upload-Metadata": meta
+        }
+      });
+      if (!initRes.ok) throw new Error(`Upload init failed (${initRes.status}).`);
+      const uploadUrl = new URL(initRes.headers.get("Location"), "https://fsigcsdmaerpvyqyszwx.supabase.co").href;
+      let offset = 0;
+      while (offset < file.size) {
+        const chunk = file.slice(offset, offset + portfolioTusChunkSize);
+        const patchRes = await fetch(uploadUrl, {
+          method: "PATCH",
+          headers: {
+            "Authorization": `Bearer ${token}`,
+            "apikey": pubKey,
+            "Tus-Resumable": "1.0.0",
+            "Upload-Offset": String(offset),
+            "Content-Type": "application/offset+octet-stream"
+          },
+          body: chunk
+        });
+        if (!patchRes.ok) throw new Error(`Chunk failed (${patchRes.status}).`);
+        const nextOffset = Number(patchRes.headers.get("Upload-Offset"));
+        offset = Number.isFinite(nextOffset) && nextOffset > offset ? nextOffset : offset + chunk.size;
+      }
+    } else {
+      const { error } = await state.client.storage
+        .from("booking-files")
+        .upload(storagePath, file, { contentType: file.type || "application/octet-stream", upsert: false });
+      if (error) throw error;
+    }
+
+    const { error: rowErr } = await state.client.from("booking_deliverables").insert({
+      booking_id: booking.id,
+      file_name: file.name,
+      storage_path: storagePath,
+      created_by: state.user.id
+    });
+    if (rowErr) throw rowErr;
+
+    try {
+      await callAdminEdgeAction("booking-admin-action", {
+        action: "notify_booking_event",
+        booking_id: booking.id,
+        event: "deliverables_available",
+        detail: file.name,
+        event_nonce: `${Date.now()}`
+      });
+    } catch {
+      // non-fatal
+    }
+
+    input.value = "";
+    setFeedback(feedback, "Deliverable uploaded and customer notified.", "success");
+    await openBookingManageDialog(booking.id);
+  } catch (err) {
+    setFeedback(feedback, err?.message || "Upload failed.", "error");
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+async function deleteBookingDeliverable(button) {
+  const id = button.dataset.id;
+  const path = button.dataset.path;
+  if (!id || !path || !state.activeBookingId) return;
+  await state.client.storage.from("booking-files").remove([path]);
+  await state.client.from("booking_deliverables").delete().eq("id", id);
+  showNotice("Booking deliverable removed.");
+  await openBookingManageDialog(state.activeBookingId);
+}
+
+async function sendAdminBookingMessage(event) {
+  event.preventDefault();
+  const bookingId = document.getElementById("admin-booking-message-id").value;
+  const body = document.getElementById("admin-booking-message-body").value.trim();
+  const feedback = document.getElementById("admin-booking-message-feedback");
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+  if (!bookingId || !body) return;
+  submit.disabled = true;
+  const { error } = await state.client.from("booking_messages").insert({
+    booking_id: bookingId,
+    sender_id: state.user.id,
+    body
+  });
+  submit.disabled = false;
+  if (error) {
+    setFeedback(feedback, "Could not send message.", "error");
+    return;
+  }
+  document.getElementById("admin-booking-message-body").value = "";
+  setFeedback(feedback, "Message sent to customer.", "success");
+  await loadAdminBookingMessages(bookingId);
+}
+
+async function processBookingRefund(event) {
+  event.preventDefault();
+  const bookingId = document.getElementById("refund-booking-id").value;
+  const amountInr = Number(document.getElementById("refund-amount-inr").value);
+  const reason = document.getElementById("refund-reason").value.trim();
+  const confirmed = document.getElementById("refund-confirm-check").checked;
+  const feedback = document.getElementById("booking-refund-feedback");
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+
+  if (!confirmed || !Number.isInteger(amountInr) || amountInr < 1 || !reason) {
+    setFeedback(feedback, "Confirm refund, valid whole INR amount, and reason.", "error");
+    return;
+  }
+
+  submit.disabled = true;
+  setFeedback(feedback, "Processing secure server-side Razorpay refund…");
+  try {
+    const res = await callAdminEdgeAction("booking-admin-action", {
+      action: "refund",
+      booking_id: bookingId,
+      amount_paise: amountInr * 100,
+      reason,
+      confirmed: true
+    });
+    setFeedback(feedback, `Refund processed (${res.refund_id}).`, "success");
+    showNotice("Razorpay refund issued.");
+    await loadData();
+    await openBookingManageDialog(bookingId);
+  } catch (err) {
+    setFeedback(feedback, err?.message || "Refund failed.", "error");
+  } finally {
+    submit.disabled = false;
+  }
 }
 
 function openProjectDialog(project = null) {
@@ -1687,12 +2647,19 @@ function bindActions() {
   document.querySelectorAll("[data-open-portfolio]").forEach((button) => {
     button.addEventListener("click", () => openPortfolioDialog());
   });
+  document.getElementById("manage-open-payment-request")?.addEventListener("click", () => {
+    if (state.activeBookingId) openCreatePaymentRequestForBooking(state.activeBookingId);
+  });
 
   document.addEventListener("click", (event) => {
     const button = event.target.closest("[data-action]");
     if (!button) return;
     const id = button.dataset.id;
     const actions = {
+      "manage-booking": () => openBookingManageDialog(id),
+      "quote-booking": () => openCreatePaymentRequestForBooking(id),
+      "resend-receipt": () => resendPaymentReceipt(button),
+      "delete-booking-deliverable": () => deleteBookingDeliverable(button),
       "view-client": () => openClientProfile(id),
       "edit-project": () => openProjectDialog(projectById(id)),
       "manage-files": () => openDeliverablesDialog(id),
@@ -1701,6 +2668,9 @@ function bindActions() {
       "select-message-project": () => loadAdminMessages(id),
       "edit-portfolio": () => openPortfolioDialog(state.portfolio.find((item) => item.id === id)),
       "archive-portfolio": () => archivePortfolioItem(id),
+      "approve-feedback": () => moderateFeedback(id, "approved"),
+      "reject-feedback": () => moderateFeedback(id, "rejected"),
+      "delete-feedback": () => deleteFeedbackItem(id),
       "read-notification": () => markNotificationRead(id),
       "delete-deliverable": () => deleteDeliverable(button)
     };
@@ -1709,11 +2679,61 @@ function bindActions() {
   });
 
   document.getElementById("admin-search").addEventListener("input", () => {
+    renderBookings();
+    renderPaymentRequests();
+    renderPaymentHistory();
     renderClients();
     renderProjects();
     renderRequests();
     renderRevisions();
     renderPortfolio();
+    renderFeedbackModeration();
+  });
+  document.getElementById("feedback-status-filter")?.addEventListener("change", renderFeedbackModeration);
+  document.getElementById("booking-payment-filter")?.addEventListener("change", renderBookings);
+  document.getElementById("booking-order-filter")?.addEventListener("change", renderBookings);
+  document.getElementById("payment-history-status-filter")?.addEventListener("change", renderPaymentHistory);
+  document.getElementById("payment-history-receipt-filter")?.addEventListener("change", renderPaymentHistory);
+  document.getElementById("pr-customer-select")?.addEventListener("change", () => {
+    populatePaymentRequestSelectors();
+  });
+  document.getElementById("pr-booking-select")?.addEventListener("change", (event) => {
+    const selectedBooking = state.bookings.find((b) => b.id === event.currentTarget.value);
+    const totalInput = document.getElementById("pr-total-inr");
+    if (selectedBooking) {
+      const custSelect = document.getElementById("pr-customer-select");
+      if (custSelect && custSelect.value !== selectedBooking.client_id) {
+        custSelect.value = selectedBooking.client_id;
+      }
+      if (totalInput && selectedBooking.total_quoted_paise) {
+        totalInput.value = Math.round(selectedBooking.total_quoted_paise / 100);
+      }
+    }
+    updatePaymentRequestPreviewMetrics();
+  });
+  ["pr-total-inr", "pr-payment-type", "pr-advance-mode", "pr-advance-value"].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", updatePaymentRequestPreviewMetrics);
+    document.getElementById(id)?.addEventListener("change", updatePaymentRequestPreviewMetrics);
+  });
+  document.getElementById("pr-preview-btn")?.addEventListener("click", previewPaymentRequest);
+  document.getElementById("pr-preview-confirm-send")?.addEventListener("click", () => {
+    void sendPaymentRequestSubmit().catch(reportError);
+  });
+  document.getElementById("payment-request-form")?.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void sendPaymentRequestSubmit().catch(reportError);
+  });
+  document.getElementById("booking-update-form")?.addEventListener("submit", (event) => {
+    void saveBookingUpdate(event).catch(reportError);
+  });
+  document.getElementById("booking-deliverable-form")?.addEventListener("submit", (event) => {
+    void uploadBookingDeliverable(event).catch(reportError);
+  });
+  document.getElementById("admin-booking-message-form")?.addEventListener("submit", (event) => {
+    void sendAdminBookingMessage(event).catch(reportError);
+  });
+  document.getElementById("booking-refund-form")?.addEventListener("submit", (event) => {
+    void processBookingRefund(event).catch(reportError);
   });
   document.getElementById("project-status-filter").addEventListener("change", renderProjects);
   document.getElementById("request-status-filter").addEventListener("change", renderRequests);

@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101820">
+  <meta name="robots" content="index, follow">
+  <meta name="googlebot" content="index, follow">
+  <meta name="description" content="Submit a video editing project request with Priyatam Edits in Rohtak, Haryana. Share your requirements, upload reference footage privately, and receive a custom studio quotation.">
+  <link rel="canonical" href="https://priyatamedits.in/booking.html">
+  <link rel="icon" href="profile.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Request a Video Editing Quotation | Priyatam Edits">
+  <meta property="og:description" content="Submit your editing project brief, upload reference clips privately, and receive a custom studio quotation in your Client Dashboard.">
+  <meta property="og:url" content="https://priyatamedits.in/booking.html">
+  <meta property="og:site_name" content="Priyatam Edits">
+  <meta property="og:locale" content="en_IN">
+  <meta property="og:image" content="https://priyatamedits.in/profile.png">
+  <title>Submit Project Request | Priyatam Edits</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Manrope:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="booking.css">
+</head>
+<body class="booking-page">
+  <header class="booking-header">
+    <div class="booking-header-inner">
+      <a class="booking-brand" href="index.html" aria-label="Priyatam Edits home">
+        <picture>
+          <source srcset="priyatam-avatar-thumb.webp" type="image/webp">
+          <img src="profile.png" alt="Priyatam Edits logo" width="38" height="38" decoding="async">
+        </picture>
+        <span>PRIYATAM<span>.</span></span>
+      </a>
+      <nav class="booking-nav" aria-label="Project request navigation">
+        <a href="index.html">Home</a>
+        <a href="index.html#work">Portfolio</a>
+        <a href="index.html#pricing">Scope Guide</a>
+        <a href="booking.html" aria-current="page">Project Request</a>
+        <a href="dashboard.html?view=payments" id="booking-payments-link">My Payments</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="booking-main">
+    <div class="booking-hero">
+      <p class="booking-eyebrow">CLIENT PROJECT BRIEF &amp; CUSTOM QUOTATION</p>
+      <h1>Request your <em>project quote.</em></h1>
+      <p>Share your editing requirements and private reference clips. Priyatam Edits reviews every brief individually and sends your custom quotation directly to your dashboard and email.</p>
+    </div>
+
+    <div class="auth-banner" id="booking-auth-banner" hidden>
+      <div>
+        <strong>Sign in required to submit a project request &amp; receive your quote</strong>
+        <span>Fill your brief below, then sign in so your private quotation, files, payment links, and receipts remain strictly accessible to your account.</span>
+      </div>
+      <a class="btn-gold" id="booking-login-btn" href="login.html?next=booking">Sign In to Continue →</a>
+    </div>
+
+    <div class="booking-layout">
+      <section class="booking-card" aria-labelledby="booking-form-title">
+        <h2 id="booking-form-title">Project Request Details</h2>
+
+        <div class="package-selector" id="booking-scope-list" role="radiogroup" aria-label="Optional scope tier guide"></div>
+
+        <form class="booking-form" id="booking-form" novalidate>
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label for="booking-name">Name <span>*</span></label>
+              <input id="booking-name" name="client_name" type="text" maxlength="120" required autocomplete="name" placeholder="Your full name">
+            </div>
+            <div class="field-group">
+              <label for="booking-email">Email <span>*</span></label>
+              <input id="booking-email" name="client_email" type="email" maxlength="254" required autocomplete="email" placeholder="you@example.com">
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label for="booking-whatsapp">WhatsApp Number <span>*</span></label>
+              <input id="booking-whatsapp" name="whatsapp_number" type="tel" maxlength="25" required autocomplete="tel" placeholder="+91 98765 43210">
+            </div>
+            <div class="field-group">
+              <label for="booking-service">Service Type <span>*</span></label>
+              <select id="booking-service" name="service_type" required>
+                <option value="">Select editing service</option>
+                <option value="Wedding Video Editing">Wedding Video Editing</option>
+                <option value="Cinematic Video Editing">Cinematic Video Editing</option>
+                <option value="Instagram Reels Editing">Instagram Reels Editing</option>
+                <option value="YouTube Video Editing">YouTube Video Editing</option>
+                <option value="Commercial Advertisement Editing">Commercial Advertisement Editing</option>
+                <option value="Social Media Content Editing">Social Media Content Editing</option>
+                <option value="Color Grading">Color Grading</option>
+                <option value="AI Video Editing">AI Video Editing</option>
+                <option value="Custom Editing">Custom Editing</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-grid-2">
+            <div class="field-group">
+              <label for="booking-title">Project Title <span>*</span></label>
+              <input id="booking-title" name="project_title" type="text" maxlength="160" required placeholder="e.g., Luxury Interior Launch Reel">
+            </div>
+            <div class="field-group">
+              <label for="booking-deadline">Preferred Deadline</label>
+              <input id="booking-deadline" name="preferred_deadline" type="date">
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="booking-description">Project Description <span>*</span></label>
+            <textarea id="booking-description" name="project_description" maxlength="5000" required placeholder="Describe video quantity, target runtime, pacing, captions, color style, audio preferences, and aspect ratio..."></textarea>
+          </div>
+
+          <div class="field-group">
+            <label for="booking-reference-files">Reference File Upload (Optional)</label>
+            <div class="file-drop">
+              <input id="booking-reference-files" type="file" multiple accept=".mp4,.mov,.webm,.jpg,.jpeg,.png,.webp,.pdf,.zip">
+              <p class="field-note">Private storage upload for sample clips, mood boards, logos, or briefs (MP4, MOV, WebM, JPG, PNG, PDF, ZIP).</p>
+              <ul class="file-list" id="booking-file-list" hidden></ul>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="booking-instructions">Additional Requirements</label>
+            <textarea id="booking-instructions" name="special_instructions" maxlength="3000" placeholder="Brand fonts, subtitle language, music links, or specific deliverable requirements..."></textarea>
+          </div>
+
+          <div class="booking-status" id="booking-status" role="status" aria-live="polite" hidden></div>
+
+          <div>
+            <button class="btn-gold" id="booking-submit-btn" type="submit">Submit Project Request →</button>
+          </div>
+        </form>
+      </section>
+
+      <aside class="booking-card summary-card" aria-labelledby="summary-title">
+        <h2 id="summary-title">Custom Quotation Process</h2>
+        <p class="field-note" id="summary-scope-desc">Every Priyatam Edits project is quoted individually based on footage length, complexity, and turnaround.</p>
+        <div class="summary-price" id="summary-price">CUSTOM STUDIO QUOTE</div>
+
+        <div class="summary-meta">
+          <div><span>Selected Scope Guide</span><strong id="summary-name">Standard Scope</strong></div>
+          <div><span>Deliverables Focus</span><strong id="summary-duration">Up to 3 videos / Shorts</strong></div>
+          <div><span>Included Revisions</span><strong id="summary-revisions">3 rounds</strong></div>
+          <div><span>Pricing Confirmation</span><strong id="summary-delivery">Private Admin Quotation</strong></div>
+        </div>
+
+        <strong style="font-size:13px;color:var(--text-heading,#F4F0E8);">How Quotation &amp; Payment Work:</strong>
+        <ul class="summary-list" id="summary-features">
+          <li>No upfront or fixed public fees — submit your brief for review.</li>
+          <li>Studio sets your custom INR total (Full or Advance payment option).</li>
+          <li>You receive an email and in-portal notification with a private Pay Now link.</li>
+          <li>Pay safely via Razorpay &amp; get an instant verified receipt email.</li>
+        </ul>
+
+        <div class="payment-methods-note">
+          <div class="test-mode-pill" aria-label="Razorpay Test Mode active">RAZORPAY TEST MODE</div>
+          <strong>Private Client Billing (Test Mode)</strong>
+          Once your quotation arrives in My Payments, checkout runs in Razorpay Test Mode (simulated UPI, Cards, Net Banking). No real funds are charged until Live Mode is explicitly enabled.
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <footer class="booking-footer">
+    <div class="booking-footer-inner">
+      <span>© 2026 Priyatam Edits · Owner: Priyatam Kumar · Rohtak, Haryana</span>
+      <nav class="booking-footer-links" aria-label="Legal navigation">
+        <a href="index.html">Website</a>
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="terms.html">Terms &amp; Conditions</a>
+        <a href="dashboard.html?view=payments">My Payments</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="supabase-config.js"></script>
+  <script type="module" src="booking.js"></script>
+</body>
+</html>

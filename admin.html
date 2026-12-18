@@ -41,11 +41,15 @@
       </a>
       <nav class="portal-nav">
         <button class="nav-item is-active" type="button" data-admin-view="overview" aria-current="page"><span aria-hidden="true">◈</span> Overview</button>
+        <button class="nav-item" type="button" data-admin-view="bookings"><span aria-hidden="true">❖</span> Project Requests &amp; Orders <span class="nav-count" id="admin-bookings-count" hidden>0</span></button>
+        <button class="nav-item" type="button" data-admin-view="payment-requests"><span aria-hidden="true">₹</span> Create Payment Request <span class="nav-count" id="admin-pr-count" hidden>0</span></button>
+        <button class="nav-item" type="button" data-admin-view="payment-history"><span aria-hidden="true">▤</span> Payment History</button>
         <button class="nav-item" type="button" data-admin-view="clients"><span aria-hidden="true">♙</span> Clients</button>
         <button class="nav-item" type="button" data-admin-view="projects"><span aria-hidden="true">▣</span> Projects</button>
         <button class="nav-item" type="button" data-admin-view="requests"><span aria-hidden="true">＋</span> Service requests</button>
         <button class="nav-item" type="button" data-admin-view="revisions"><span aria-hidden="true">↻</span> Revisions & messages</button>
         <button class="nav-item" type="button" data-admin-view="portfolio"><span aria-hidden="true">▧</span> Portfolio</button>
+        <button class="nav-item" type="button" data-admin-view="feedback"><span aria-hidden="true">★</span> Client Feedback <span class="nav-count" id="admin-feedback-count" hidden>0</span></button>
         <button class="nav-item" type="button" data-admin-view="notifications"><span aria-hidden="true">◉</span> Notifications <span class="nav-count" id="admin-unread-count" hidden>0</span></button>
         <button class="nav-item" type="button" data-admin-view="broadcasts"><span aria-hidden="true">✦</span> Broadcast notifications</button>
         <button class="nav-item" type="button" data-admin-view="settings"><span aria-hidden="true">⚙</span> Account settings</button>
@@ -78,6 +82,7 @@
         <section class="portal-view is-visible" id="admin-view-overview" aria-labelledby="admin-overview-title">
           <div class="section-heading"><div><p class="eyebrow">THE BIG PICTURE</p><h2 id="admin-overview-title">Your studio, at a glance</h2></div><button class="button button-primary" type="button" data-open-project>Create project <span aria-hidden="true">＋</span></button></div>
           <div class="metric-grid">
+            <article class="metric-card"><span>Paid / Active Orders</span><strong id="metric-bookings">—</strong><small>Booked client orders</small></article>
             <article class="metric-card"><span>Clients</span><strong id="metric-clients">—</strong><small>Customer accounts</small></article>
             <article class="metric-card"><span>Active projects</span><strong id="metric-active">—</strong><small>In progress or review</small></article>
             <article class="metric-card"><span>Completed</span><strong id="metric-completed">—</strong><small>Projects delivered</small></article>
@@ -87,6 +92,181 @@
           <div class="overview-grid">
             <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">CURRENT WORK</p><h3>Recent projects</h3></div><button class="text-button" type="button" data-admin-view="projects">All projects →</button></div><div class="table-wrap"><table><thead><tr><th>Project</th><th>Client</th><th>Status</th><th>Due</th></tr></thead><tbody id="overview-projects"></tbody></table></div></div>
             <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">INBOX</p><h3>Latest requests</h3></div><button class="text-button" type="button" data-admin-view="requests">All requests →</button></div><div class="stack-list" id="overview-requests"></div></div>
+          </div>
+        </section>
+
+        <section class="portal-view" id="admin-view-bookings" aria-labelledby="bookings-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">BOOKING &amp; PAYMENT MANAGEMENT</p><h2 id="bookings-title">Client bookings</h2></div></div>
+          <p class="form-note" id="bookings-schema-warning" role="status" hidden>Online booking tables are pending database migration. Existing admin features remain available.</p>
+          <div class="table-filters-row">
+            <div class="filter-row">
+              <label for="booking-payment-filter">Payment status</label>
+              <select id="booking-payment-filter">
+                <option value="">All payments</option>
+                <option value="quote_pending">Quote Pending</option>
+                <option value="payment_requested">Payment Requested</option>
+                <option value="partial_paid">Partial Paid</option>
+                <option value="paid">Paid</option>
+                <option value="failed">Failed</option>
+                <option value="partially_refunded">Partially Refunded</option>
+                <option value="refunded">Refunded</option>
+              </select>
+            </div>
+            <div class="filter-row">
+              <label for="booking-order-filter">Order status</label>
+              <select id="booking-order-filter">
+                <option value="">All order statuses</option>
+                <option value="quote_requested">Quote Requested</option>
+                <option value="pending_payment">Pending Payment</option>
+                <option value="payment_received">Payment Received</option>
+                <option value="order_confirmed">Order Confirmed</option>
+                <option value="in_progress">In Progress</option>
+                <option value="review">Review</option>
+                <option value="revision_requested">Revision Requested</option>
+                <option value="completed">Completed</option>
+                <option value="cancelled">Cancelled</option>
+                <option value="refunded">Refunded</option>
+              </select>
+            </div>
+          </div>
+          <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Booking ID</th><th>Client</th><th>Service &amp; Project</th><th>Quote / Paid / Bal</th><th>Payment</th><th>Order status</th><th>Deadline / Delivery</th><th></th></tr></thead><tbody id="bookings-table"></tbody></table></div></div>
+        </section>
+
+        <section class="portal-view" id="admin-view-payment-requests" aria-labelledby="pr-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">ADMIN CONTROLLED PRICING</p><h2 id="pr-title">Create Payment Request</h2></div><span class="test-mode-pill">RAZORPAY TEST MODE</span></div>
+          <p class="section-note">Only administrators can set custom project quotations in INR. Clients cannot edit requested amounts. Checkouts use Razorpay Test Mode until switched to Live Mode.</p>
+          <p class="form-note" id="pr-schema-warning" role="status" hidden>Payment requests table is pending database migration.</p>
+
+          <div class="split-layout">
+            <form class="content-panel portal-form" id="payment-request-form">
+              <div class="panel-heading"><div><p class="eyebrow">CUSTOM QUOTATION</p><h3>Send Payment Request</h3></div></div>
+
+              <label for="pr-customer-select">Select Customer <span>*</span></label>
+              <select id="pr-customer-select" name="customer_id" required>
+                <option value="">Select customer account</option>
+              </select>
+
+              <label for="pr-booking-select">Select Project / Booking <span>*</span></label>
+              <select id="pr-booking-select" name="booking_id" required>
+                <option value="">Select customer project request</option>
+              </select>
+
+              <div class="form-row">
+                <div>
+                  <label for="pr-total-inr">Total Project Amount (INR) <span>*</span></label>
+                  <input id="pr-total-inr" name="total_inr" type="number" min="1" step="1" required placeholder="Enter custom INR amount">
+                </div>
+                <div>
+                  <label for="pr-payment-type">Payment Request Type <span>*</span></label>
+                  <select id="pr-payment-type" name="payment_type" required>
+                    <option value="full">Full Payment</option>
+                    <option value="advance">Advance Payment</option>
+                    <option value="balance">Remaining Balance</option>
+                  </select>
+                </div>
+              </div>
+
+              <div id="pr-advance-controls" class="form-row" hidden>
+                <div>
+                  <label for="pr-advance-mode">Advance Entry Mode</label>
+                  <select id="pr-advance-mode" name="advance_mode">
+                    <option value="amount">Custom Amount (INR)</option>
+                    <option value="percent">Percentage (%)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="pr-advance-value" id="pr-advance-value-label">Advance Amount (INR)</label>
+                  <input id="pr-advance-value" name="advance_value" type="number" min="1" step="0.01" placeholder="Enter amount or %">
+                </div>
+              </div>
+
+              <div class="payment-breakdown-grid" aria-live="polite">
+                <div><small>Total Quotation</small><strong id="pr-summary-total">INR 0.00</strong></div>
+                <div><small>Already Paid</small><strong id="pr-summary-paid">INR 0.00</strong></div>
+                <div><small>Payable Now</small><strong class="gold-amount" id="pr-summary-payable">INR 0.00</strong></div>
+                <div><small>Remaining Balance After</small><strong id="pr-summary-remaining">INR 0.00</strong></div>
+              </div>
+
+              <label for="pr-expires-at">Quotation Expiration Date &amp; Time <span>*</span></label>
+              <input id="pr-expires-at" name="expires_at" type="datetime-local" required>
+
+              <label for="pr-instructions">Project Instructions &amp; Scope Notes</label>
+              <textarea id="pr-instructions" name="instructions" rows="3" maxlength="2000" placeholder="Deliverable specs, revision scope, timeline commitment, or payment milestone notes…"></textarea>
+
+              <div class="dialog-actions">
+                <button class="button button-quiet" id="pr-preview-btn" type="button">Preview Notification &amp; Email</button>
+                <button class="button button-primary" id="pr-send-btn" type="submit">Send Payment Request →</button>
+              </div>
+              <div class="form-feedback" id="pr-form-feedback" role="status" aria-live="polite"></div>
+            </form>
+
+            <div class="content-panel">
+              <div class="panel-heading"><div><p class="eyebrow">QUOTATION LOG</p><h3>Sent Payment Requests</h3></div></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Request / Project</th>
+                      <th>Customer</th>
+                      <th>Total / Payable Now</th>
+                      <th>Remaining Balance</th>
+                      <th>Type &amp; Expiry</th>
+                      <th>Status</th>
+                      <th>Email</th>
+                    </tr>
+                  </thead>
+                  <tbody id="payment-requests-table"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="portal-view" id="admin-view-payment-history" aria-labelledby="ph-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">VERIFIED LEDGER &amp; EMAIL RECEIPTS</p><h2 id="ph-title">Payment History</h2></div><span class="test-mode-pill">RAZORPAY TEST MODE</span></div>
+          <div class="table-filters-row">
+            <div class="filter-row">
+              <label for="payment-history-status-filter">Payment Status</label>
+              <select id="payment-history-status-filter">
+                <option value="">All payment statuses</option>
+                <option value="captured">Captured (Paid)</option>
+                <option value="failed">Failed</option>
+                <option value="authorized">Authorized</option>
+                <option value="created">Checkout Initiated</option>
+                <option value="partially_refunded">Partially Refunded</option>
+                <option value="refunded">Refunded</option>
+              </select>
+            </div>
+            <div class="filter-row">
+              <label for="payment-history-receipt-filter">Receipt Email Status</label>
+              <select id="payment-history-receipt-filter">
+                <option value="">All receipt statuses</option>
+                <option value="sent">Sent</option>
+                <option value="failed">Failed</option>
+                <option value="pending">Pending</option>
+              </select>
+            </div>
+          </div>
+          <div class="content-panel">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th>Project &amp; Booking</th>
+                    <th>Total Quotation</th>
+                    <th>Amount Received</th>
+                    <th>Remaining Balance</th>
+                    <th>Razorpay Payment ID</th>
+                    <th>Razorpay Order ID</th>
+                    <th>Payment Date</th>
+                    <th>Payment Status</th>
+                    <th>Receipt Email</th>
+                  </tr>
+                </thead>
+                <tbody id="payment-history-table"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -118,6 +298,41 @@
           <p class="section-note">PUBLIC videos appear on the homepage for anyone. MEMBERS_ONLY videos require a signed-in user. DRAFT / UNPUBLISHED videos stay hidden from everyone; the Storage bucket remains private.</p>
           <p class="form-note" id="portfolio-schema-warning" role="status" hidden>The private portfolio migration is pending. Portfolio uploads are temporarily unavailable; other admin tools remain available.</p>
           <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Work</th><th>Category</th><th>Media</th><th>Visibility</th><th>Order</th><th></th></tr></thead><tbody id="portfolio-table"></tbody></table></div></div>
+        </section>
+
+        <section class="portal-view" id="admin-view-feedback" aria-labelledby="admin-feedback-title" hidden>
+          <div class="section-heading"><div><p class="eyebrow">VERIFIED REVIEWS &amp; MODERATION</p><h2 id="admin-feedback-title">Client Feedback</h2></div></div>
+          <p class="section-note">Only authenticated customers can submit reviews. Approved feedback appears publicly on the homepage; pending and rejected feedback remain private.</p>
+          <p class="form-note" id="feedback-schema-warning" role="status" hidden>Client feedback moderation table is pending database migration.</p>
+          <div class="table-filters-row">
+            <div class="filter-row">
+              <label for="feedback-status-filter">Moderation Status</label>
+              <select id="feedback-status-filter">
+                <option value="">All feedback</option>
+                <option value="pending">Pending review</option>
+                <option value="approved">Approved (Public)</option>
+                <option value="rejected">Rejected (Hidden)</option>
+              </select>
+            </div>
+          </div>
+          <div class="content-panel">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Verified Customer</th>
+                    <th>Display Name &amp; Category</th>
+                    <th>Rating</th>
+                    <th>Feedback Message</th>
+                    <th>Submitted</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="feedback-moderation-table"></tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
         <section class="portal-view" id="admin-view-notifications" aria-labelledby="admin-notifications-title" hidden>
@@ -267,6 +482,116 @@
     <div class="dialog-actions">
       <button class="button button-quiet" type="button" data-close-dialog>Cancel</button>
       <button class="button button-primary" id="broadcast-confirm-send" type="button">Confirm and send</button>
+    </div>
+  </dialog>
+
+  <dialog class="portal-dialog" id="booking-manage-dialog" aria-labelledby="booking-manage-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close booking management">×</button>
+    <p class="eyebrow" id="booking-manage-code">BOOKING MANAGEMENT</p>
+    <h2 id="booking-manage-title">Manage booking</h2>
+    <div id="booking-manage-summary"></div>
+
+    <form class="portal-form" id="booking-update-form">
+      <input id="manage-booking-id" type="hidden">
+      <div class="form-row">
+        <div>
+          <label for="manage-order-status">Order status</label>
+          <select id="manage-order-status" name="order_status">
+            <option value="quote_requested">Quote Requested</option>
+            <option value="pending_payment">Pending Payment</option>
+            <option value="payment_received">Payment Received</option>
+            <option value="order_confirmed">Order Confirmed</option>
+            <option value="in_progress">In Progress</option>
+            <option value="review">Review</option>
+            <option value="revision_requested">Revision Requested</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+            <option value="refunded">Refunded</option>
+          </select>
+        </div>
+        <div>
+          <label for="manage-delivery-date">Expected delivery date</label>
+          <input id="manage-delivery-date" name="expected_delivery_date" type="date">
+        </div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label for="manage-quote-readonly">Total quoted / Paid (INR)</label>
+          <input id="manage-quote-readonly" type="text" readonly>
+        </div>
+        <div>
+          <label for="manage-payment-status-readonly">Payment status</label>
+          <input id="manage-payment-status-readonly" type="text" readonly>
+        </div>
+      </div>
+      <div class="dialog-actions" style="justify-content:flex-start;margin-bottom:8px;">
+        <button class="button button-quiet" id="manage-open-payment-request" type="button">Create Payment Request for This Project →</button>
+      </div>
+      <label for="manage-admin-notes">Private studio notes (hidden from customer)</label>
+      <textarea id="manage-admin-notes" name="private_notes" rows="3" maxlength="5000" placeholder="Internal editing checklist, client history, or billing notes…"></textarea>
+      <label class="checkbox-inline"><input id="manage-send-email" type="checkbox" checked> Send customer notification email for this status update</label>
+      <div class="dialog-actions">
+        <button class="button button-primary" type="submit">Save Order Changes</button>
+      </div>
+      <div class="form-feedback" id="booking-update-feedback" role="status" aria-live="polite"></div>
+    </form>
+
+    <div class="content-panel compact-panel">
+      <div class="panel-heading"><div><p class="eyebrow">FINAL DELIVERABLES</p><h3>Upload &amp; share finished files</h3></div></div>
+      <form class="portal-form" id="booking-deliverable-form">
+        <input id="booking-deliverable-id" type="hidden">
+        <label for="booking-deliverable-file">Choose final file (max 1 GB)</label>
+        <input id="booking-deliverable-file" type="file" accept=".pdf,.zip,.jpg,.jpeg,.png,.webp,.mp4,.mov,.webm" required>
+        <button class="button button-primary" type="submit">Upload Deliverable &amp; Notify Customer</button>
+        <div class="form-feedback" id="booking-deliverable-feedback" role="status" aria-live="polite"></div>
+      </form>
+      <div class="stack-list" id="booking-deliverables-list"></div>
+    </div>
+
+    <div class="content-panel compact-panel">
+      <div class="panel-heading"><div><p class="eyebrow">CLIENT CONVERSATION</p><h3>Order messages</h3></div></div>
+      <div class="message-list" id="admin-booking-messages" aria-live="polite"></div>
+      <form class="message-compose" id="admin-booking-message-form">
+        <input id="admin-booking-message-id" type="hidden">
+        <label class="sr-only" for="admin-booking-message-body">Write message</label>
+        <textarea id="admin-booking-message-body" rows="2" maxlength="4000" required placeholder="Send update or note to customer…"></textarea>
+        <button class="button button-primary" type="submit">Send</button>
+      </form>
+      <div class="form-feedback" id="admin-booking-message-feedback" role="status" aria-live="polite"></div>
+    </div>
+
+    <div class="content-panel compact-panel">
+      <div class="panel-heading"><div><p class="eyebrow">PAYMENT HISTORY &amp; REFUNDS</p><h3>Razorpay transactions</h3></div></div>
+      <div class="stack-list" id="admin-booking-payments"></div>
+      <form class="portal-form refund-panel" id="booking-refund-form" hidden>
+        <input id="refund-booking-id" type="hidden">
+        <div class="form-row">
+          <div>
+            <label for="refund-amount-inr">Refund amount (INR)</label>
+            <input id="refund-amount-inr" type="number" min="1" step="1" required>
+          </div>
+          <div>
+            <label for="refund-reason">Refund reason</label>
+            <input id="refund-reason" type="text" maxlength="200" required placeholder="Reason for refund">
+          </div>
+        </div>
+        <label class="checkbox-inline"><input id="refund-confirm-check" type="checkbox" required> Confirm issuing this refund via Razorpay (cannot be undone)</label>
+        <div class="dialog-actions">
+          <button class="button button-primary" type="submit">Issue Server-Side Refund</button>
+        </div>
+        <div class="form-feedback" id="booking-refund-feedback" role="status" aria-live="polite"></div>
+      </form>
+    </div>
+  </dialog>
+
+  <dialog class="portal-dialog" id="pr-preview-dialog" aria-labelledby="pr-preview-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close quotation preview">×</button>
+    <p class="eyebrow">PRE-SEND VERIFICATION</p>
+    <h2 id="pr-preview-dialog-title">Preview Notification &amp; Email</h2>
+    <div id="pr-preview-content"></div>
+    <div class="dialog-actions">
+      <button class="button button-quiet" type="button" data-close-dialog>Edit Details</button>
+      <button class="button button-primary" id="pr-preview-confirm-send" type="button">Confirm &amp; Send Request →</button>
     </div>
   </dialog>
 

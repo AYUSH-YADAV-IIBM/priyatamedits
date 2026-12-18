@@ -43,6 +43,14 @@
         <button class="nav-item is-active" type="button" data-client-view="overview" aria-current="page">
           <span aria-hidden="true">◈</span> Overview
         </button>
+        <button class="nav-item" type="button" data-client-view="orders">
+          <span aria-hidden="true">❖</span> My Orders
+          <span class="nav-count" id="client-orders-count" hidden>0</span>
+        </button>
+        <button class="nav-item" type="button" data-client-view="payments">
+          <span aria-hidden="true">₹</span> My Payments
+          <span class="nav-count" id="client-payments-count" hidden>0</span>
+        </button>
         <button class="nav-item" type="button" data-client-view="projects">
           <span aria-hidden="true">▣</span> My projects
         </button>
@@ -97,6 +105,7 @@
             <button class="button button-primary" type="button" data-client-view="requests">Start a request <span aria-hidden="true">↗</span></button>
           </div>
           <div class="metric-grid client-metrics">
+            <article class="metric-card"><span>My Orders</span><strong id="client-orders-metric">—</strong><small>Booked &amp; active orders</small></article>
             <article class="metric-card"><span>Active projects</span><strong id="client-active-count">—</strong><small>Currently in progress</small></article>
             <article class="metric-card"><span>Completed</span><strong id="client-completed-count">—</strong><small>Delivered projects</small></article>
             <article class="metric-card"><span>Open requests</span><strong id="client-request-count">—</strong><small>Awaiting an update</small></article>
@@ -113,6 +122,72 @@
               <div><dt>Account type</dt><dd id="profile-role">—</dd></div>
               <div><dt>Member since</dt><dd id="profile-created">—</dd></div>
             </dl>
+          </div>
+        </section>
+
+        <section class="portal-view" id="client-view-orders" aria-labelledby="orders-title" hidden>
+          <div class="section-heading">
+            <div><p class="eyebrow">PROJECT REQUESTS &amp; ORDERS</p><h2 id="orders-title">My Orders</h2></div>
+            <a class="button button-primary" href="booking.html">New Project Request <span aria-hidden="true">＋</span></a>
+          </div>
+          <div class="form-feedback" id="client-orders-feedback" role="status" aria-live="polite"></div>
+          <div class="content-panel">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Booking ID</th>
+                    <th>Project</th>
+                    <th>Service</th>
+                    <th>Quotation &amp; Paid</th>
+                    <th>Payment Status</th>
+                    <th>Order Status</th>
+                    <th>Booked / Delivery</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="client-orders-table"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="portal-view" id="client-view-payments" aria-labelledby="payments-title" hidden>
+          <div class="section-heading">
+            <div><p class="eyebrow">CUSTOM QUOTATIONS &amp; RECEIPTS</p><h2 id="payments-title">My Payments</h2></div>
+            <a class="button button-primary" href="booking.html">Request New Quote <span aria-hidden="true">＋</span></a>
+          </div>
+          <div class="test-mode-banner" role="note">
+            <span class="test-mode-pill">TEST MODE</span>
+            <span>Razorpay Test Mode is configured for safe sandbox verification. No real money is charged while Test Mode is active.</span>
+          </div>
+          <div class="form-feedback" id="client-payments-feedback" role="status" aria-live="polite"></div>
+
+          <div class="content-panel">
+            <div class="panel-heading"><div><p class="eyebrow">PRIVATE STUDIO QUOTES</p><h3>Active &amp; Past Payment Requests</h3></div></div>
+            <div class="stack-list" id="client-payment-requests-list"></div>
+          </div>
+
+          <div class="content-panel">
+            <div class="panel-heading"><div><p class="eyebrow">VERIFIED TRANSACTIONS</p><h3>Payment History &amp; Receipts</h3></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Project / Booking ID</th>
+                    <th>Ref / Payment Type</th>
+                    <th>Amount Paid</th>
+                    <th>Total / Remaining</th>
+                    <th>Razorpay IDs</th>
+                    <th>Method</th>
+                    <th>Date &amp; Time</th>
+                    <th>Status</th>
+                    <th>Receipt</th>
+                  </tr>
+                </thead>
+                <tbody id="client-payments-history-table"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -178,6 +253,37 @@
           <div class="content-panel"><div class="stack-list" id="client-notifications-list"></div></div>
         </section>
 
+        <dialog class="portal-dialog" id="order-detail-dialog" aria-labelledby="order-detail-title">
+          <button class="dialog-close" type="button" data-close-dialog aria-label="Close order details">×</button>
+          <p class="eyebrow" id="order-detail-code">ORDER DETAILS</p>
+          <h2 id="order-detail-title"></h2>
+          <div id="order-detail-content"></div>
+
+          <div class="dialog-actions" id="order-pay-actions" hidden>
+            <button class="button button-primary" id="order-pay-now-btn" type="button">Review &amp; Pay in My Payments →</button>
+          </div>
+
+          <form class="portal-form compact-form" id="order-revision-form" hidden>
+            <input id="order-revision-booking-id" type="hidden">
+            <label for="order-revision-notes">Request revision (currently in Review)</label>
+            <textarea id="order-revision-notes" maxlength="2000" rows="3" required placeholder="Describe edits or adjustments you need…"></textarea>
+            <button class="button button-primary" type="submit">Request Revision</button>
+            <div class="form-feedback" id="order-revision-feedback" role="status" aria-live="polite"></div>
+          </form>
+
+          <div class="content-panel compact-panel">
+            <div class="panel-heading"><div><p class="eyebrow">ORDER CONVERSATION</p><h3>Messages with Priyatam Edits</h3></div></div>
+            <div class="message-list" id="order-message-list" aria-live="polite"></div>
+            <form class="message-compose" id="order-message-form">
+              <input id="order-message-booking-id" type="hidden">
+              <label class="sr-only" for="order-message-body">Write an order message</label>
+              <textarea id="order-message-body" rows="2" maxlength="4000" required placeholder="Ask a question or share feedback about this order…"></textarea>
+              <button class="button button-primary" type="submit">Send</button>
+            </form>
+            <div class="form-feedback" id="order-message-feedback" role="status" aria-live="polite"></div>
+          </div>
+        </dialog>
+
         <dialog class="portal-dialog" id="project-detail-dialog" aria-labelledby="project-detail-title">
           <button class="dialog-close" type="button" data-close-dialog aria-label="Close project details">×</button>
           <p class="eyebrow">PROJECT DETAILS</p>
@@ -195,6 +301,7 @@
     </main>
   </div>
 
+  <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
   <script src="supabase-config.js"></script>
   <script type="module" src="auth.js"></script>
   <script type="module" src="portal-client.js"></script>

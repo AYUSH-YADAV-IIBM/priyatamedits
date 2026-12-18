@@ -12,6 +12,7 @@ import {
   escapeHTML
 } from "./portal-core.js";
 
+const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
 const loading = document.getElementById("dashboard-loading");
 const errorBox = document.getElementById("dashboard-error");
 const profileContent = document.getElementById("profile-content");
@@ -21,10 +22,16 @@ const state = {
   client: null,
   user: null,
   profile: null,
+  bookings: [],
+  paymentRequests: [],
+  payments: [],
+  bookingsSchemaPending: false,
   projects: [],
   requests: [],
   notifications: [],
-  selectedProjectId: null
+  selectedProjectId: null,
+  selectedBookingId: null,
+  highlightedPayRequestId: null
 };
 
 function showError(message) {
@@ -48,6 +55,360 @@ function renderProjectCard(project) {
         <button class="text-button project-open-button" type="button" data-project-id="${escapeHTML(project.id)}">Details <span aria-hidden="true">→</span></button>
       </div>
     </article>`;
+}
+
+function formatCurrencyInr(paise, fallback = "Pending Quote") {
+  if (paise === null || paise === undefined) return fallback;
+  const inr = Number(paise) / 100;
+  return `INR ${inr.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+function getPaymentTypeLabel(pr) {
+  if (!pr) return "Custom Payment";
+  if (pr.payment_type === "advance") {
+    return pr.advance_percentage
+      ? `Advance Payment (${Number(pr.advance_percentage)}%)`
+      : "Advance Payment";
+  }
+  if (pr.payment_type === "balance") return "Remaining Balance";
+  return "Full Payment";
+}
+
+function isRequestExpired(pr) {
+  return Boolean(pr?.status === "expired" || (pr?.expires_at && new Date(pr.expires_at).getTime() <= Date.now()));
+}
+
+function renderOrders() {
+  const table = document.getElementById("client-orders-table");
+  const counter = document.getElementById("client-orders-count");
+  const metric = document.getElementById("client-orders-metric");
+  if (metric) metric.textContent = state.bookingsSchemaPending ? "—" : String(state.bookings.length);
+  if (counter) {
+    counter.textContent = String(state.bookings.length);
+    counter.hidden = state.bookings.length === 0;
+  }
+  if (!table) return;
+
+  if (state.bookingsSchemaPending) {
+    table.innerHTML = '<tr><td class="table-empty" colspan="8">Online orders setup is pending activation.</td></tr>';
+    return;
+  }
+
+  if (!state.bookings.length) {
+    table.innerHTML = '<tr><td class="table-empty" colspan="8">No project requests yet. Click New Project Request to begin.</td></tr>';
+    return;
+  }
+
+  table.innerHTML = state.bookings.map((booking) => {
+    const quoted = booking.total_quoted_paise;
+    const paid = Number(booking.amount_paid_paise || 0);
+    const remaining = quoted ? Math.max(0, quoted - paid) : null;
+    const amountHtml = quoted
+      ? `<strong>${escapeHTML(formatCurrencyInr(quoted))}</strong><small class="table-subtext">Paid: ${escapeHTML(formatCurrencyInr(paid))} · Bal: ${escapeHTML(formatCurrencyInr(remaining))}</small>`
+      : '<strong>Pending Quote</strong><small class="table-subtext">Studio will quote shortly</small>';
+
+    return `
+      <tr>
+        <td><strong>${escapeHTML(booking.booking_code)}</strong></td>
+        <td>${escapeHTML(booking.project_title)}</td>
+        <td>${escapeHTML(booking.service_type)}</td>
+        <td>${amountHtml}</td>
+        <td><span class="status-badge status-${escapeHTML(booking.payment_status)}">${escapeHTML(humanize(booking.payment_status))}</span></td>
+        <td><span class="status-badge status-${escapeHTML(booking.order_status)}">${escapeHTML(humanize(booking.order_status))}</span></td>
+        <td>
+          <small class="table-subtext">Requested: ${escapeHTML(formatDate(booking.created_at))}</small>
+          <small class="table-subtext">Delivery: ${escapeHTML(booking.expected_delivery_date ? formatDate(booking.expected_delivery_date) : "Pending")}</small>
+        </td>
+        <td><button class="text-button order-open-button" type="button" data-order-id="${escapeHTML(booking.id)}">Manage / Details →</button></td>
+      </tr>`;
+  }).join("");
+}
+
+function renderPayments() {
+  const reqList = document.getElementById("client-payment-requests-list");
+  const historyTable = document.getElementById("client-payments-history-table");
+  const payCount = document.getElementById("client-payments-count");
+  const bookingsById = new Map(state.bookings.map((b) => [b.id, b]));
+  const requestsById = new Map(state.paymentRequests.map((r) => [r.id, r]));
+
+  const actionableCount = state.paymentRequests.filter((r) =>
+    ["sent", "accepted", "failed"].includes(r.status) &&
+    r.client_decision !== "rejected" &&
+    !isRequestExpired(r)
+  ).length;
+
+  if (payCount) {
+    payCount.textContent = String(actionableCount);
+    payCount.hidden = actionableCount === 0;
+  }
+
+  if (reqList) {
+    if (state.bookingsSchemaPending) {
+      reqList.innerHTML = emptyState("Payment requests setup is pending activation.");
+    } else if (!state.paymentRequests.length) {
+      reqList.innerHTML = emptyState("No private quotations have been sent to your account yet.");
+    } else {
+      reqList.innerHTML = state.paymentRequests.map((pr) => {
+        const booking = bookingsById.get(pr.booking_id);
+        const expired = isRequestExpired(pr);
+        const effectiveStatus = expired && !["paid", "cancelled", "rejected"].includes(pr.status) ? "expired" : pr.status;
+        const canAct = !expired && ["sent", "accepted", "failed"].includes(pr.status) && pr.client_decision !== "rejected";
+        const isHighlighted = state.highlightedPayRequestId === pr.id;
+        return `
+          <article class="stack-item payment-request-card${isHighlighted ? " is-highlighted" : ""}" id="pr-card-${escapeHTML(pr.id)}">
+            <div class="stack-item-title">
+              <span>${escapeHTML(pr.request_code)} · ${escapeHTML(booking?.project_title || "Editing Project")}</span>
+              <span class="inline-badges">
+                <span class="status-badge status-${escapeHTML(effectiveStatus)}">${escapeHTML(humanize(effectiveStatus))}</span>
+                <span class="status-badge status-${escapeHTML(pr.client_decision === "accepted" ? "completed" : pr.client_decision === "rejected" ? "cancelled" : "pending")}">Client: ${escapeHTML(humanize(pr.client_decision))}</span>
+              </span>
+            </div>
+            <p class="payment-meta-line">
+              <strong>Booking ID:</strong> ${escapeHTML(booking?.booking_code || "—")}
+              &nbsp;|&nbsp;
+              <strong>Type:</strong> ${escapeHTML(getPaymentTypeLabel(pr))}
+              &nbsp;|&nbsp;
+              <strong>Expires:</strong> ${escapeHTML(formatDateTime(pr.expires_at))}
+            </p>
+            <div class="payment-breakdown-grid">
+              <div><small>Total Quotation</small><strong>${escapeHTML(formatCurrencyInr(pr.total_project_paise))}</strong></div>
+              <div><small>Payable Now</small><strong class="gold-amount">${escapeHTML(formatCurrencyInr(pr.payable_amount_paise))}</strong></div>
+              <div><small>Remaining Balance After Pay</small><strong>${escapeHTML(formatCurrencyInr(pr.remaining_balance_paise))}</strong></div>
+            </div>
+            ${pr.instructions ? `<p class="quotation-instructions"><strong>Studio Note:</strong> ${escapeHTML(pr.instructions)}</p>` : ""}
+            ${canAct ? `
+              <div class="dialog-actions" style="margin-top:10px;">
+                ${pr.client_decision === "pending" ? `<button class="button button-quiet pr-decision-btn" type="button" data-pr-id="${escapeHTML(pr.id)}" data-decision="accepted">Accept Quotation</button>` : ""}
+                <button class="button button-primary pr-pay-btn" type="button" data-pr-id="${escapeHTML(pr.id)}">Pay Now (${escapeHTML(formatCurrencyInr(pr.payable_amount_paise))}) →</button>
+                ${pr.client_decision === "pending" ? `<button class="button button-danger pr-decision-btn" type="button" data-pr-id="${escapeHTML(pr.id)}" data-decision="rejected">Reject</button>` : ""}
+              </div>
+            ` : ""}
+          </article>`;
+      }).join("");
+    }
+  }
+
+  if (historyTable) {
+    if (!state.payments.length) {
+      historyTable.innerHTML = '<tr><td class="table-empty" colspan="9">No payment transactions recorded yet.</td></tr>';
+      return;
+    }
+
+    historyTable.innerHTML = state.payments.map((pay) => {
+      const booking = bookingsById.get(pay.booking_id);
+      const pr = requestsById.get(pay.payment_request_id);
+      const totalQuoted = pay.total_project_paise ?? booking?.total_quoted_paise;
+      const remBalance = pay.remaining_balance_after_paise;
+      const canDownloadReceipt = ["captured", "partially_refunded"].includes(pay.status);
+      return `
+        <tr>
+          <td>
+            <strong>${escapeHTML(booking?.booking_code || "—")}</strong>
+            <small class="table-subtext">${escapeHTML(booking?.project_title || "Editing Project")}</small>
+          </td>
+          <td>
+            <strong>${escapeHTML(pr?.request_code || booking?.booking_code || "—")}</strong>
+            <small class="table-subtext">${escapeHTML(getPaymentTypeLabel(pr))}</small>
+          </td>
+          <td><strong>${escapeHTML(formatCurrencyInr(pay.amount_paise))}</strong></td>
+          <td>
+            <span>${escapeHTML(formatCurrencyInr(totalQuoted))}</span>
+            <small class="table-subtext">Bal: ${escapeHTML(remBalance !== null && remBalance !== undefined ? formatCurrencyInr(remBalance) : "—")}</small>
+          </td>
+          <td>
+            <small class="table-subtext">Pay: ${escapeHTML(pay.razorpay_payment_id || "Pending")}</small>
+            <small class="table-subtext">Ord: ${escapeHTML(pay.razorpay_order_id || "—")}</small>
+          </td>
+          <td>${escapeHTML(pay.method ? pay.method.toUpperCase() : "—")}</td>
+          <td>${escapeHTML(formatDateTime(pay.created_at))}</td>
+          <td>
+            <span class="status-badge status-${escapeHTML(pay.status)}">${escapeHTML(humanize(pay.status))}</span>
+            ${pay.failure_reason ? `<small class="table-subtext">${escapeHTML(pay.failure_reason)}</small>` : ""}
+          </td>
+          <td>
+            ${canDownloadReceipt
+              ? `<button class="text-button download-receipt-btn" type="button" data-payment-id="${escapeHTML(pay.id)}">Download Receipt ↓</button>`
+              : "—"}
+          </td>
+        </tr>`;
+    }).join("");
+  }
+}
+
+function downloadPaymentReceipt(paymentId) {
+  const pay = state.payments.find((p) => p.id === paymentId);
+  if (!pay) return;
+  const booking = state.bookings.find((b) => b.id === pay.booking_id);
+  const pr = state.paymentRequests.find((r) => r.id === pay.payment_request_id);
+  const paidDate = formatDateTime(pay.created_at);
+  const bookingCode = booking?.booking_code || "PE";
+  const reqRef = pr?.request_code || bookingCode;
+  const methodRow = pay.method
+    ? `<tr><td>Payment Method</td><td>${escapeHTML(pay.method.toUpperCase())}</td></tr>`
+    : "";
+
+  const receiptHtml = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Payment Receipt - ${escapeHTML(bookingCode)}</title>
+  <style>
+    body { margin:0; padding:32px; background:#101820; color:#D0D5D8; font-family:Arial,sans-serif; }
+    .card { max-width:640px; margin:0 auto; background:#192630; border:1px solid rgba(198,166,107,0.35); border-radius:16px; padding:32px; }
+    .eyebrow { color:#C6A66B; font-size:11px; letter-spacing:0.16em; font-weight:700; margin:0 0 8px; }
+    h1 { color:#F4F0E8; margin:0 0 18px; font-size:24px; }
+    table { width:100%; border-collapse:collapse; margin:16px 0 22px; }
+    td { padding:10px 4px; border-bottom:1px solid rgba(198,166,107,0.14); font-size:14px; }
+    td:last-child { text-align:right; color:#F4F0E8; font-weight:600; }
+    .total { color:#C6A66B !important; font-size:17px !important; }
+    .foot { color:#84919A; font-size:12px; line-height:1.6; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <p class="eyebrow">PRIYATAM EDITS &middot; OFFICIAL PAYMENT RECEIPT</p>
+    <h1>Verified Transaction Receipt</h1>
+    <table>
+      <tr><td>Customer Name</td><td>${escapeHTML(booking?.client_name || state.profile?.full_name || "Client")}</td></tr>
+      <tr><td>Customer Email</td><td>${escapeHTML(booking?.client_email || state.user?.email || "")}</td></tr>
+      <tr><td>Project Name</td><td>${escapeHTML(booking?.project_title || "Editing Project")}</td></tr>
+      <tr><td>Booking ID</td><td>${escapeHTML(bookingCode)}</td></tr>
+      <tr><td>Transaction Reference</td><td>${escapeHTML(reqRef)}</td></tr>
+      <tr><td>Payment Status</td><td>${escapeHTML(humanize(pay.status).toUpperCase())}</td></tr>
+      <tr><td>Amount Paid</td><td class="total">${escapeHTML(formatCurrencyInr(pay.amount_paise))}</td></tr>
+      <tr><td>Total Project Quotation</td><td>${escapeHTML(formatCurrencyInr(pay.total_project_paise ?? booking?.total_quoted_paise))}</td></tr>
+      <tr><td>Remaining Balance</td><td>${escapeHTML(formatCurrencyInr(pay.remaining_balance_after_paise ?? 0))}</td></tr>
+      <tr><td>Currency</td><td>${escapeHTML(pay.currency || "INR")}</td></tr>
+      <tr><td>Razorpay Payment ID</td><td>${escapeHTML(pay.razorpay_payment_id || "—")}</td></tr>
+      <tr><td>Razorpay Order ID</td><td>${escapeHTML(pay.razorpay_order_id || "—")}</td></tr>
+      ${methodRow}
+      <tr><td>Payment Date &amp; Time</td><td>${escapeHTML(paidDate)}</td></tr>
+    </table>
+    <p class="foot">Priyatam Edits &middot; Owner: Priyatam Kumar &middot; Rohtak, Haryana<br>Support: Priyatamkumar84@gmail.com &middot; WhatsApp: +91 62057 06883</p>
+  </div>
+</body>
+</html>`;
+
+  const blob = new Blob([receiptHtml], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `Priyatam_Edits_Receipt_${bookingCode}.html`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+async function handlePaymentDecision(requestId, decision) {
+  const feedback = document.getElementById("client-payments-feedback");
+  setFeedback(feedback, decision === "accepted" ? "Accepting quotation…" : "Declining quotation…");
+  const { error } = await state.client
+    .from("payment_requests")
+    .update({ client_decision: decision })
+    .eq("id", requestId);
+
+  if (error) {
+    setFeedback(feedback, error.message || "Could not update quotation response.", "error");
+    return;
+  }
+  setFeedback(feedback, decision === "accepted"
+    ? "Quotation accepted. Click Pay Now to proceed with Razorpay checkout."
+    : "Quotation declined. Our studio team has been notified.", "success");
+  await loadPortalData();
+}
+
+async function callPaymentEdgeFunction(fnName, payload) {
+  const { data: sessionData } = await state.client.auth.getSession();
+  const token = sessionData?.session?.access_token;
+  const pubKey = window.PRIYATAM_SUPABASE_CONFIG?.publishableKey;
+  if (!token || !pubKey) {
+    throw new Error("Session expired. Please sign in again.");
+  }
+  const response = await fetch(`${PROJECT_URL}/functions/v1/${fnName}`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": `Bearer ${token}`,
+      "apikey": pubKey
+    },
+    body: JSON.stringify(payload)
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    body = null;
+  }
+  if (!response.ok) {
+    throw new Error(body?.error || `Payment request failed (${response.status}).`);
+  }
+  return body;
+}
+
+async function launchRazorpayCheckout(requestId) {
+  const feedback = document.getElementById("client-payments-feedback");
+  const pr = state.paymentRequests.find((r) => r.id === requestId);
+  if (!pr) return;
+
+  try {
+    setFeedback(feedback, `Initializing secure Razorpay checkout for ${pr.request_code}…`);
+    const orderData = await callPaymentEdgeFunction("create-payment-order", { payment_request_id: requestId });
+    if (typeof window.Razorpay !== "function") {
+      throw new Error("Razorpay Checkout failed to load. Please refresh and try again.");
+    }
+
+    const rzp = new window.Razorpay({
+      key: orderData.key_id,
+      amount: orderData.amount_paise,
+      currency: orderData.currency || "INR",
+      name: "Priyatam Edits",
+      description: `${orderData.project_title || "Project"} · ${orderData.request_code}`,
+      order_id: orderData.order_id,
+      prefill: orderData.prefill || {},
+      theme: {
+        color: "#C6A66B",
+        backdrop_color: "#101820"
+      },
+      modal: {
+        ondismiss: () => {
+          setFeedback(feedback, `Checkout dismissed for ${pr.request_code}. Your quotation stays open until expiry.`, "error");
+        }
+      },
+      handler: async (rzpResponse) => {
+        try {
+          setFeedback(feedback, "Verifying Razorpay signature & payment capture with server…");
+          const verified = await callPaymentEdgeFunction("verify-payment", {
+            payment_request_id: requestId,
+            razorpay_order_id: rzpResponse.razorpay_order_id,
+            razorpay_payment_id: rzpResponse.razorpay_payment_id,
+            razorpay_signature: rzpResponse.razorpay_signature
+          });
+          const statusParams = new URLSearchParams({
+            booking_id: orderData.booking_id,
+            payment_request_id: requestId,
+            code: orderData.booking_code,
+            status: verified.verified ? (verified.payment_status === "partial_paid" ? "partial_paid" : "paid") : "pending",
+            payment_id: verified.payment_id || rzpResponse.razorpay_payment_id || "",
+            order_id: verified.order_id || rzpResponse.razorpay_order_id || ""
+          });
+          window.location.assign(`payment-status.html?${statusParams.toString()}`);
+        } catch (err) {
+          setFeedback(feedback, err?.message || "Payment verification failed.", "error");
+          await loadPortalData();
+        }
+      }
+    });
+
+    rzp.on("payment.failed", (failure) => {
+      setFeedback(feedback, failure?.error?.description || "Payment failed. Please retry.", "error");
+      void loadPortalData();
+    });
+
+    rzp.open();
+  } catch (err) {
+    setFeedback(feedback, err?.message || "Unable to open Razorpay Checkout.", "error");
+  }
 }
 
 function renderProjects() {
@@ -261,6 +622,26 @@ async function loadPortalData() {
   state.projects = projectResult.data || [];
   state.requests = requestResult.data || [];
   state.notifications = notificationResult.data || [];
+
+  const [bookingsResult, prResult, payResult] = await Promise.all([
+    state.client.from("bookings").select("*").eq("client_id", state.user.id).order("created_at", { ascending: false }),
+    state.client.from("payment_requests").select("*").eq("client_id", state.user.id).order("created_at", { ascending: false }),
+    state.client.from("booking_payments").select("*").eq("client_id", state.user.id).order("created_at", { ascending: false })
+  ]);
+
+  if (bookingsResult.error && ["42P01", "PGRST205"].includes(bookingsResult.error.code)) {
+    state.bookings = [];
+    state.paymentRequests = [];
+    state.payments = [];
+    state.bookingsSchemaPending = true;
+  } else {
+    if (bookingsResult.error) throw bookingsResult.error;
+    state.bookings = bookingsResult.data || [];
+    state.paymentRequests = prResult.error ? [] : (prResult.data || []);
+    state.payments = payResult.error ? [] : (payResult.data || []);
+    state.bookingsSchemaPending = false;
+  }
+
   const active = state.projects.filter((project) => ["in_progress", "review"].includes(project.status)).length;
   const completed = state.projects.filter((project) => project.status === "completed").length;
   const openRequests = state.requests.filter((request) =>
@@ -270,6 +651,8 @@ async function loadPortalData() {
   document.getElementById("client-active-count").textContent = String(active);
   document.getElementById("client-completed-count").textContent = String(completed);
   document.getElementById("client-request-count").textContent = String(openRequests);
+  renderOrders();
+  renderPayments();
   renderProjects();
   renderRequests();
   renderNotifications();
@@ -308,6 +691,207 @@ async function markNotificationsRead() {
     unreadIds.includes(notification.id) ? { ...notification, read_at: readAt } : notification
   );
   renderNotifications();
+}
+
+async function loadOrderMessages(bookingId) {
+  const list = document.getElementById("order-message-list");
+  if (!list) return;
+  list.innerHTML = emptyState("Loading conversation…");
+  const { data, error } = await state.client
+    .from("booking_messages")
+    .select("id, sender_id, body, created_at")
+    .eq("booking_id", bookingId)
+    .order("created_at", { ascending: true });
+  if (error) {
+    list.innerHTML = emptyState("Order messages could not be loaded.");
+    return;
+  }
+  list.innerHTML = data.length
+    ? data.map((msg) => `
+      <article class="message-bubble ${msg.sender_id === state.user.id ? "is-mine" : ""}">
+        <p>${escapeHTML(msg.body)}</p>
+        <time>${msg.sender_id === state.user.id ? "You" : "Priyatam Edits"} · ${escapeHTML(formatDateTime(msg.created_at))}</time>
+      </article>`).join("")
+    : emptyState("No messages yet. Ask a question or send feedback below.");
+  list.scrollTop = list.scrollHeight;
+}
+
+async function showOrderDetails(bookingId) {
+  const booking = state.bookings.find((item) => item.id === bookingId);
+  if (!booking) return;
+
+  state.selectedBookingId = booking.id;
+  document.getElementById("order-detail-code").textContent = `ORDER ${booking.booking_code}`;
+  document.getElementById("order-detail-title").textContent = booking.project_title;
+  document.getElementById("order-message-booking-id").value = booking.id;
+  document.getElementById("order-revision-booking-id").value = booking.id;
+  setFeedback(document.getElementById("order-message-feedback"), "");
+  setFeedback(document.getElementById("order-revision-feedback"), "");
+
+  const payWrap = document.getElementById("order-pay-actions");
+  const payBtn = document.getElementById("order-pay-now-btn");
+  const activePr = state.paymentRequests.find((r) =>
+    r.booking_id === booking.id &&
+    ["sent", "accepted", "failed"].includes(r.status) &&
+    r.client_decision !== "rejected" &&
+    !isRequestExpired(r)
+  );
+  payWrap.hidden = !activePr;
+  payBtn.onclick = () => {
+    document.getElementById("order-detail-dialog").close();
+    state.highlightedPayRequestId = activePr?.id || null;
+    renderPayments();
+    switchView("payments");
+  };
+
+  const revForm = document.getElementById("order-revision-form");
+  revForm.hidden = booking.order_status !== "review";
+
+  const detail = document.getElementById("order-detail-content");
+  detail.innerHTML = '<div class="empty-state">Loading order files &amp; payment history…</div>';
+  showDialog(document.getElementById("order-detail-dialog"));
+
+  const [payRes, delivRes] = await Promise.all([
+    state.client
+      .from("booking_payments")
+      .select("razorpay_order_id, razorpay_payment_id, amount_paise, method, status, created_at")
+      .eq("booking_id", booking.id)
+      .order("created_at", { ascending: false }),
+    state.client
+      .from("booking_deliverables")
+      .select("id, file_name, storage_path, created_at")
+      .eq("booking_id", booking.id)
+      .order("created_at", { ascending: false })
+  ]);
+
+  const refList = Array.isArray(booking.reference_files) ? booking.reference_files : [];
+  const signedRefs = await Promise.all(refList.map(async (ref) => {
+    if (!ref?.storage_path) return "";
+    const { data, error } = await state.client.storage
+      .from("booking-files")
+      .createSignedUrl(ref.storage_path, 120);
+    return error || !data?.signedUrl
+      ? `<li>${escapeHTML(ref.file_name || "Reference file")} <small>(unavailable)</small></li>`
+      : `<li><a href="${escapeHTML(data.signedUrl)}" target="_blank" rel="noopener noreferrer">${escapeHTML(ref.file_name || "Reference")} ↗</a></li>`;
+  }));
+
+  const deliverables = delivRes.data || [];
+  const signedDeliverables = await Promise.all(deliverables.map(async (item) => {
+    const { data, error } = await state.client.storage
+      .from("booking-files")
+      .createSignedUrl(item.storage_path, 180);
+    return error || !data?.signedUrl
+      ? `<li>${escapeHTML(item.file_name)} <small>(download temporarily unavailable)</small></li>`
+      : `<li><a href="${escapeHTML(data.signedUrl)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.file_name)} (Download ↗)</a></li>`;
+  }));
+
+  const payments = payRes.data || [];
+  detail.innerHTML = `
+    <div class="project-detail-block">
+      <div class="inline-badges">
+        <span class="status-badge status-${escapeHTML(booking.payment_status)}">Payment: ${escapeHTML(humanize(booking.payment_status))}</span>
+        <span class="status-badge status-${escapeHTML(booking.order_status)}">Order: ${escapeHTML(humanize(booking.order_status))}</span>
+      </div>
+      <p><strong>Service:</strong> ${escapeHTML(booking.service_type)} &nbsp;|&nbsp; <strong>Total Quoted:</strong> ${escapeHTML(formatCurrencyInr(booking.total_quoted_paise))} &nbsp;|&nbsp; <strong>Paid:</strong> ${escapeHTML(formatCurrencyInr(booking.amount_paid_paise || 0))}</p>
+      <p><strong>Booked:</strong> ${escapeHTML(formatDate(booking.created_at))} &nbsp;|&nbsp; <strong>Expected Delivery:</strong> ${escapeHTML(booking.expected_delivery_date ? formatDate(booking.expected_delivery_date) : "To be scheduled")}</p>
+      <p>${escapeHTML(booking.project_description)}</p>
+      ${booking.special_instructions ? `<p><strong>Special instructions:</strong> ${escapeHTML(booking.special_instructions)}</p>` : ""}
+
+      <h3>Completed Deliverables</h3>
+      ${signedDeliverables.length ? `<ul class="deliverable-list">${signedDeliverables.join("")}</ul>` : emptyState("No final deliverables uploaded yet.")}
+
+      <h3>Uploaded Reference Files</h3>
+      ${signedRefs.filter(Boolean).length ? `<ul class="deliverable-list">${signedRefs.join("")}</ul>` : emptyState("No reference files attached.")}
+
+      <h3>Payment Transactions</h3>
+      ${payments.length ? `<div class="stack-list">${payments.map((p) => `<article class="stack-item"><div class="stack-item-title"><span>${escapeHTML(formatCurrencyInr(p.amount_paise))} · ${escapeHTML(humanize(p.status))}</span><small>${escapeHTML(formatDateTime(p.created_at))}</small></div><small>Payment ID: ${escapeHTML(p.razorpay_payment_id || "Pending")} · Order: ${escapeHTML(p.razorpay_order_id || "—")} ${p.method ? `· ${escapeHTML(p.method.toUpperCase())}` : ""}</small></article>`).join("")}</div>` : emptyState("No online payment attempts yet.")}
+    </div>`;
+
+  await loadOrderMessages(booking.id);
+}
+
+async function submitOrderMessage(event) {
+  event.preventDefault();
+  const bookingId = document.getElementById("order-message-booking-id").value;
+  const body = document.getElementById("order-message-body").value.trim();
+  const feedback = document.getElementById("order-message-feedback");
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+  if (!bookingId || !body) return;
+
+  submit.disabled = true;
+  setFeedback(feedback, "Sending message…");
+  const { error } = await state.client
+    .from("booking_messages")
+    .insert({ booking_id: bookingId, sender_id: state.user.id, body });
+  submit.disabled = false;
+  if (error) {
+    setFeedback(feedback, "Could not send message. Please try again.", "error");
+    return;
+  }
+  document.getElementById("order-message-body").value = "";
+  setFeedback(feedback, "Message sent.", "success");
+  await loadOrderMessages(bookingId);
+}
+
+async function submitOrderRevision(event) {
+  event.preventDefault();
+  const bookingId = document.getElementById("order-revision-booking-id").value;
+  const notes = document.getElementById("order-revision-notes").value.trim();
+  const feedback = document.getElementById("order-revision-feedback");
+  const submit = event.currentTarget.querySelector('button[type="submit"]');
+  if (!bookingId || !notes) return;
+
+  submit.disabled = true;
+  setFeedback(feedback, "Submitting revision request…");
+
+  const { error: msgErr } = await state.client
+    .from("booking_messages")
+    .insert({ booking_id: bookingId, sender_id: state.user.id, body: `[Revision Request]\n${notes}` });
+  if (msgErr) {
+    submit.disabled = false;
+    setFeedback(feedback, "Could not save revision notes.", "error");
+    return;
+  }
+
+  const { error: statusErr } = await state.client
+    .from("bookings")
+    .update({ order_status: "revision_requested" })
+    .eq("id", bookingId);
+  submit.disabled = false;
+  if (statusErr) {
+    setFeedback(feedback, "Revision notes saved, but status update failed.", "error");
+    return;
+  }
+
+  try {
+    const { data: sess } = await state.client.auth.getSession();
+    const token = sess?.session?.access_token;
+    const pubKey = window.PRIYATAM_SUPABASE_CONFIG?.publishableKey;
+    if (token && pubKey) {
+      await fetch("https://fsigcsdmaerpvyqyszwx.supabase.co/functions/v1/booking-admin-action", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`,
+          "apikey": pubKey
+        },
+        body: JSON.stringify({
+          action: "notify_booking_event",
+          booking_id: bookingId,
+          event: "revision_requested",
+          detail: notes,
+          event_nonce: `${Date.now()}`
+        })
+      });
+    }
+  } catch {
+    // non-fatal
+  }
+
+  document.getElementById("order-revision-notes").value = "";
+  setFeedback(feedback, "Revision requested. Our team has been notified.", "success");
+  await loadPortalData();
+  await showOrderDetails(bookingId);
 }
 
 async function showProjectDetails(projectId) {
@@ -474,6 +1058,18 @@ function bindAsyncForm(formId, feedbackId, errorMessage, handler) {
 
 function bindForms() {
   bindAsyncForm(
+    "order-message-form",
+    "order-message-feedback",
+    "Order message could not be sent.",
+    submitOrderMessage
+  );
+  bindAsyncForm(
+    "order-revision-form",
+    "order-revision-feedback",
+    "Revision request could not be submitted.",
+    submitOrderRevision
+  );
+  bindAsyncForm(
     "service-request-form",
     "request-feedback",
     "Your request could not be sent. Please try again.",
@@ -510,6 +1106,30 @@ function bindNavigation() {
     });
   });
   document.addEventListener("click", (event) => {
+    const decisionBtn = event.target.closest(".pr-decision-btn");
+    if (decisionBtn) {
+      void handlePaymentDecision(decisionBtn.dataset.prId, decisionBtn.dataset.decision);
+      return;
+    }
+    const prPayBtn = event.target.closest(".pr-pay-btn");
+    if (prPayBtn) {
+      void launchRazorpayCheckout(prPayBtn.dataset.prId);
+      return;
+    }
+    const receiptBtn = event.target.closest(".download-receipt-btn");
+    if (receiptBtn) {
+      downloadPaymentReceipt(receiptBtn.dataset.paymentId);
+      return;
+    }
+    const orderButton = event.target.closest(".order-open-button");
+    if (orderButton) {
+      void showOrderDetails(orderButton.dataset.orderId).catch((error) => {
+        document.getElementById("order-detail-content").innerHTML =
+          emptyState("Order details could not be loaded.");
+        console.error("Could not open client order details.", { code: error?.code });
+      });
+      return;
+    }
     const projectButton = event.target.closest(".project-open-button");
     if (projectButton) {
       void showProjectDetails(projectButton.dataset.projectId).catch((error) => {
@@ -592,6 +1212,22 @@ async function start() {
   loading.hidden = true;
   errorBox.hidden = true;
   profileContent.hidden = false;
+  const urlParams = new URLSearchParams(window.location.search);
+  const viewParam = urlParams.get("view");
+  const payRequestParam = urlParams.get("pay_request");
+  if (payRequestParam) {
+    state.highlightedPayRequestId = payRequestParam;
+    renderPayments();
+  }
+  if (viewParam === "orders") {
+    switchView("orders");
+  } else if (viewParam === "payments" || payRequestParam) {
+    switchView("payments");
+    const targetCard = payRequestParam ? document.getElementById(`pr-card-${payRequestParam}`) : null;
+    if (targetCard) {
+      targetCard.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
 }
 
 start().catch((error) => {

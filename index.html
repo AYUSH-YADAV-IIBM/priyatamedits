@@ -917,19 +917,22 @@
 
 
             <div class="eyebrow">
-                Simple Pricing
+                Creative Scope &amp; Services
             </div>
 
 
             <h2 class="title">
 
-                Pick the plan
+                Choose Your Creative
                 <br>
 
-                that fits your
-                <em>content.</em>
+                <em>Experience.</em>
 
             </h2>
+
+            <p class="creative-subtitle">
+                Every project deserves a different creative approach. Let&#39;s build something extraordinary.
+            </p>
             <!-- 3D PRICING VISUAL -->
 <div class="pricing-3d-visual">
     <div class="pricing-3d-glow"></div>
@@ -958,91 +961,83 @@
 
 
            
-<div class="pricing-grid">
+<div class="pricing-grid creative-grid" id="pricingGrid" aria-live="polite">
 
-    <!-- STARTER -->
-    <div class="price">
-
-        <h3 class="label">Starter</h3>
-
-        <div class="amount">CUSTOM QUOTE</div>
-
+    <!-- 1. ESSENTIAL EDIT -->
+    <article class="price creative-card creative-card--essential">
+        <span class="creative-tier-tag">01 · PRECISION EDITING</span>
+        <h3 class="label">Essential Edit</h3>
+        <div class="amount creative-scope-label">Suggested scope: 1 video</div>
         <p class="desc">
-            Perfect for creators starting
-            with professional short-form content.
+            Focused short-form polish crafted for standalone Reels, Shorts, and creator highlights.
         </p>
-
         <ul class="features">
-            <li>1 Reel / Short</li>
             <li>Clean cuts</li>
-            <li>Basic captions</li>
-            <li>Basic sound design</li>
-            <li>2 revisions</li>
+            <li>Smooth transitions</li>
+            <li>Professional finishing</li>
+            <li>Suggested scope: 1 video</li>
         </ul>
-
-        <a class="btn outline full" href="#contact">
-            Discuss Starter
+        <a class="btn outline full" href="booking.html?service=Instagram%20Reels%20Editing&amp;scope=essential">
+            Request a Quote →
         </a>
+    </article>
 
-    </div>
-
-
-    <!-- CREATOR -->
-    <div class="price featured">
-
-        <div class="badge">Popular</div>
-
-        <h3 class="label">Creator</h3>
-
-        <div class="amount">CUSTOM QUOTE</div>
-
+    <!-- 2. CINEMATIC STUDIO -->
+    <article class="price featured creative-card creative-card--cinematic">
+        <div class="badge">Studio Pick</div>
+        <span class="creative-tier-tag">02 · NARRATIVE &amp; LOOK</span>
+        <h3 class="label">Cinematic Studio</h3>
+        <div class="amount creative-scope-label">Multiple video projects</div>
         <p class="desc">
-            Built for creators who want
-            consistent, polished content.
+            Story-first editing with atmospheric pacing, color grading, and multi-layered audio.
         </p>
-
         <ul class="features">
-            <li>3 Reels / Shorts</li>
-            <li>Advanced editing</li>
-            <li>Captions + motion</li>
-            <li>Sound design</li>
+            <li>Cinematic storytelling</li>
             <li>Color grading</li>
-            <li>3 revisions</li>
-        </ul>
-
-        <a class="btn yellow full" href="#contact">
-            Discuss Creator
-        </a>
-
-    </div>
-
-
-    <!-- PRO -->
-    <div class="price">
-
-        <h3 class="label">Pro</h3>
-
-        <div class="amount">CUSTOM QUOTE</div>
-
-        <p class="desc">
-            Premium editing for brands,
-            businesses and serious creators.
-        </p>
-
-        <ul class="features">
-            <li>5 Reels / Shorts</li>
-            <li>Premium editing</li>
-            <li>Advanced motion graphics</li>
-            <li>Cinematic color</li>
             <li>Sound design</li>
-            <li>Priority delivery</li>
+            <li>Multiple video projects</li>
         </ul>
-
-        <a class="btn outline full" href="#contact">
-            Discuss Pro
+        <a class="btn yellow full" href="booking.html?service=Cinematic%20Video%20Editing&amp;scope=cinematic">
+            Request a Quote →
         </a>
+    </article>
 
-    </div>
+    <!-- 3. CREATIVE PRO -->
+    <article class="price creative-card creative-card--pro">
+        <span class="creative-tier-tag">03 · MOTION &amp; CAMPAIGNS</span>
+        <h3 class="label">Creative Pro</h3>
+        <div class="amount creative-scope-label">Custom video quantity</div>
+        <p class="desc">
+            High-impact visual post-production built for brands, launches, and multi-deliverable campaigns.
+        </p>
+        <ul class="features">
+            <li>Advanced effects</li>
+            <li>Motion graphics</li>
+            <li>Premium editing</li>
+            <li>Custom video quantity</li>
+        </ul>
+        <a class="btn outline full" href="booking.html?service=Commercial%20Advertisement%20Editing&amp;scope=creative">
+            Request a Quote →
+        </a>
+    </article>
+
+    <!-- 4. BESPOKE PROJECTS -->
+    <article class="price creative-card creative-card--bespoke">
+        <span class="creative-tier-tag">04 · DEDICATED PRODUCTION</span>
+        <h3 class="label">Bespoke Projects</h3>
+        <div class="amount creative-scope-label">Tailored workflow</div>
+        <p class="desc">
+            End-to-end custom post-production designed around complex briefs, films, and retainers.
+        </p>
+        <ul class="features">
+            <li>Unique project requirements</li>
+            <li>Personalized creative workflow</li>
+            <li>Custom deliverables</li>
+        </ul>
+        <a class="btn outline full" href="booking.html?service=Custom%20Editing&amp;scope=bespoke">
+            Request a Quote →
+        </a>
+    </article>
 
 </div>
 
@@ -1660,11 +1655,26 @@
 
                     <div class="feedback-form-head">
                         <h3>Share Feedback</h3>
-                        <p>Tell us about your project, editing style, or website experience.</p>
+                        <p>Verified client reviews help others choose Priyatam Edits with confidence.</p>
+                    </div>
+
+                    <div class="feedback-auth-gate" id="feedbackAuthGate">
+                        <div class="feedback-auth-copy">
+                            <strong>Sign in to leave verified feedback</strong>
+                            <span>Only authenticated Priyatam Edits accounts can submit reviews to prevent impersonation.</span>
+                        </div>
+                        <a class="btn outline feedback-login-cta" id="feedbackLoginBtn" href="login.html?next=feedback">
+                            Sign In →
+                        </a>
+                    </div>
+
+                    <div class="feedback-verified-chip" id="feedbackVerifiedChip" hidden>
+                        <span aria-hidden="true">✓</span>
+                        <span id="feedbackVerifiedText">Signed in with verified account</span>
                     </div>
 
                     <div class="feedback-rating-block">
-                        <span class="feedback-label" id="feedbackRatingHeading">Rating (Optional)</span>
+                        <span class="feedback-label" id="feedbackRatingHeading">Rating <span aria-hidden="true">*</span></span>
                         <div class="feedback-rating-row">
                             <div class="stars" role="group" aria-labelledby="feedbackRatingHeading">
                                 <button class="star" data-r="1" type="button" aria-label="1 star" aria-pressed="false">★</button>
@@ -1684,8 +1694,8 @@
                         </div>
 
                         <div class="feedback-field">
-                            <label class="feedback-label" for="feedbackEmail">Email <span aria-hidden="true">*</span></label>
-                            <input class="input" id="feedbackEmail" name="email" type="email" maxlength="120" placeholder="you@example.com" autocomplete="email" required>
+                            <label class="feedback-label" for="feedbackEmail">Verified Account Email</label>
+                            <input class="input" id="feedbackEmail" name="email" type="email" maxlength="120" placeholder="Verified upon sign-in" readonly>
                         </div>
                     </div>
 
@@ -1701,10 +1711,10 @@
                     </div>
 
                     <div class="feedback-field">
-                        <label class="feedback-label" for="text">Message <span aria-hidden="true">*</span></label>
-                        <textarea class="input" id="text" name="message" maxlength="600" placeholder="Write your feedback (minimum 10 characters)..." required></textarea>
+                        <label class="feedback-label" for="text">Feedback <span aria-hidden="true">*</span></label>
+                        <textarea class="input" id="text" name="message" maxlength="600" placeholder="Share your experience working with Priyatam Edits (minimum 10 characters)..." required></textarea>
                         <div class="feedback-field-meta">
-                            <span>Private emails are never published.</span>
+                            <span>Reviews are published publicly only after studio moderation.</span>
                             <span id="feedbackCharCount">0 / 600</span>
                         </div>
                     </div>
@@ -1726,13 +1736,13 @@
                 </form>
 
                 <!-- REVIEWS -->
-                <div class="box reviews" id="reviews">
+                <div class="box reviews" id="reviews" aria-live="polite">
                     <div class="reviews-head">
                         <span class="reviews-eyebrow">VERIFIED CLIENT REVIEWS</span>
                         <h3>Client Experiences</h3>
                     </div>
                     <p class="none">
-                        Verified client feedback will appear here once review publishing is enabled.
+                        Loading verified client feedback…
                     </p>
                 </div>
 
@@ -1877,6 +1887,7 @@
                         <li><a href="#about">About</a></li>
                         <li><a href="#services">Services</a></li>
                         <li><a href="#work">Portfolio / Our Work</a></li>
+                        <li><a href="booking.html">Book a Project</a></li>
                         <li><a href="#feedback">Feedback</a></li>
                         <li><a href="#contact">Contact</a></li>
                     </ul>
@@ -1974,121 +1985,92 @@
         Start Your Project →
 
     </a>
-<!-- ================= CHATBOT ================= -->
- 
-  <!-- CHATBOT BUTTON -->
+<!-- ================= PRIYATAM AI ASSISTANT ================= -->
+
 <button
     id="chatbotBtn"
     class="chatbot-btn"
     type="button"
-    aria-label="Open chatbot"
+    aria-label="Open Priyatam AI Assistant"
+    aria-expanded="false"
+    aria-controls="chatbotBox"
 >
-    💬
+    <span class="chatbot-btn-icon" aria-hidden="true">✦</span>
+    <span class="chatbot-btn-label">AI Assistant</span>
 </button>
 
-
-<!-- CHATBOT BOX -->
-<div id="chatbotBox" class="chatbot-box">
-
-    <!-- HEADER -->
-    <div class="chatbot-header">
-
+<section id="chatbotBox" class="chatbot-box" aria-label="Priyatam AI Assistant" aria-hidden="true">
+    <header class="chatbot-header">
         <div class="chatbot-brand">
-
             <div class="chatbot-avatar">
                 <picture>
-                    <source srcset="shrii-assistant-avatar.webp" type="image/webp">
-                    <img src="sheraya.jpg" width="42" height="42" loading="lazy" decoding="async" alt="Shrii project assistant avatar">
+                    <source srcset="priyatam-avatar-thumb.webp" type="image/webp">
+                    <img src="profile.png" width="42" height="42" loading="lazy" decoding="async" alt="Priyatam AI Assistant avatar">
                 </picture>
             </div>
-
             <div>
-                <strong>Sheraya</strong>
-
+                <strong>PRIYATAM AI ASSISTANT</strong>
                 <small>
-                    <span class="online-dot"></span>
-                    Priyatam Edits • Online
+                    <span class="online-dot" aria-hidden="true"></span>
+                    Online &middot; Custom Studio Concierge
                 </small>
             </div>
-
         </div>
+        <div class="chatbot-header-actions">
+            <button
+                id="chatbotClear"
+                class="chatbot-clear"
+                type="button"
+                aria-label="Clear conversation"
+                title="Clear conversation"
+            >
+                Clear
+            </button>
+            <button
+                id="chatbotClose"
+                class="chatbot-close"
+                type="button"
+                aria-label="Close Priyatam AI Assistant"
+            >
+                ×
+            </button>
+        </div>
+    </header>
 
-        <button
-            id="chatbotClose"
-            class="chatbot-close"
-            type="button"
-            aria-label="Close chatbot"
-        >
-            ×
-        </button>
-
+    <div class="chatbot-toolbar">
+        <label for="assistantLanguage">Language</label>
+        <select id="assistantLanguage" class="chatbot-lang-select" aria-label="Assistant reply language">
+            <option value="auto">Auto (EN / HI / Hinglish)</option>
+            <option value="en">English</option>
+            <option value="hi">हिन्दी</option>
+            <option value="hinglish">Hinglish</option>
+        </select>
     </div>
 
+    <div id="chatbotMessages" class="chatbot-messages" role="log" aria-live="polite"></div>
 
-    <!-- CHAT AREA -->
-    <div id="chatbotMessages" class="chatbot-messages">
+    <div class="chatbot-suggestions" id="chatbotSuggestions" aria-label="Suggested questions"></div>
 
-        <div class="bot-message">
-            👋 <strong>Hey! Welcome to Priyatam Edits.</strong>
-            <br><br>
-            I'm here to help you with video editing,
-            pricing, portfolio and project enquiries.
+    <div class="chatbot-composer-wrap">
+        <div class="chatbot-input">
+            <label class="sr-only" for="chatbotInput">Ask Priyatam AI Assistant</label>
+            <input
+                id="chatbotInput"
+                type="text"
+                maxlength="800"
+                placeholder="Ask about services, custom quote, orders or Hinglish help…"
+                autocomplete="off"
+            >
+            <button id="chatbotSend" type="button" aria-label="Send message">
+                ➤
+            </button>
         </div>
-
-        <div class="bot-message">
-            What would you like to know?
+        <div class="chatbot-meta-bar">
+            <span>Custom quotes set privately by studio Admin</span>
+            <span id="chatbotCharCount">0 / 800</span>
         </div>
-
-
-        <!-- QUICK BUTTONS -->
-        <div class="chat-options">
-
-            <button type="button" onclick="botReply('pricing')">
-                💰 Pricing
-            </button>
-
-            <button type="button" onclick="botReply('portfolio')">
-                🎬 Portfolio
-            </button>
-
-            <button type="button" onclick="botReply('services')">
-                ✂️ Services
-            </button>
-
-            <button type="button" onclick="botReply('process')">
-                ⚡ Process
-            </button>
-
-            <button type="button" onclick="botReply('revisions')">
-                🔄 Revisions
-            </button>
-
-            <button type="button" onclick="botReply('contact')">
-                📩 Contact
-            </button>
-
-        </div>
-
     </div>
-
-
-    <!-- INPUT -->
-    <div class="chatbot-input">
-
-        <input
-            id="chatbotInput"
-            type="text"
-            placeholder="Type your message..."
-            autocomplete="off"
-        >
-
-        <button id="chatbotSend" type="button">
-            ➤
-        </button>
-
-    </div>
-
-</div>
+</section>
 <!-- =========================================================
      PREMIUM PRICING POPUP
 ========================================================= -->
@@ -2170,12 +2152,10 @@
             <div class="modal-price">
 
                 <span id="modalPrice">
-                    ₹1,499
+                    CUSTOM QUOTE
                 </span>
 
-                <small id="modalPriceUnit">
-                    / 3 videos
-                </small>
+                <small id="modalPriceUnit"></small>
 
             </div>
 
@@ -2299,6 +2279,7 @@
 
 <script src="supabase-config.js"></script>
 <script src="script.js"></script>
+<script src="ai-assistant.js" defer></script>
 <script type="module" src="portfolio-live.js"></script>
 <script type="module" src="nav-auth.js"></script>
 

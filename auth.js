@@ -115,13 +115,38 @@ function buildPortfolioReturnUrl(category) {
     : `${SITE_URL}/#work`;
 }
 
+function buildBookingReturnUrl(packageSlug, serviceName, scopeSlug) {
+  const qs = new URLSearchParams();
+  if (serviceName) qs.set("service", serviceName);
+  if (scopeSlug && /^[a-z0-9-]+$/i.test(scopeSlug)) qs.set("scope", scopeSlug);
+  else if (packageSlug && /^[a-z0-9-]+$/i.test(packageSlug)) qs.set("scope", packageSlug);
+  const query = qs.toString();
+  return query ? `${SITE_URL}/booking.html?${query}` : `${SITE_URL}/booking.html`;
+}
+
+function buildFeedbackReturnUrl() {
+  return `${SITE_URL}/#feedback`;
+}
+
 function syncReturnTargetFromLocation() {
   try {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("next") !== "portfolio") return;
-    const rawCategory = params.get("category");
-    const safeCategory = ALLOWED_RETURN_CATEGORIES.has(rawCategory) ? rawCategory : "";
-    sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify({ next: "portfolio", category: safeCategory }));
+    const next = params.get("next");
+    if (next === "portfolio") {
+      const rawCategory = params.get("category");
+      const safeCategory = ALLOWED_RETURN_CATEGORIES.has(rawCategory) ? rawCategory : "";
+      sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify({ next: "portfolio", category: safeCategory }));
+    } else if (next === "booking") {
+      const rawPkg = params.get("package");
+      const safePkg = rawPkg && /^[a-z0-9-]+$/i.test(rawPkg) ? rawPkg : "";
+      const rawScope = params.get("scope");
+      const safeScope = rawScope && /^[a-z0-9-]+$/i.test(rawScope) ? rawScope : "";
+      const rawService = params.get("service");
+      const safeService = rawService ? rawService.slice(0, 80) : "";
+      sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify({ next: "booking", pkg: safePkg, scope: safeScope, service: safeService }));
+    } else if (next === "feedback") {
+      sessionStorage.setItem(LOGIN_RETURN_KEY, JSON.stringify({ next: "feedback" }));
+    }
   } catch {
     // Ignore storage errors and preserve default dashboard redirect.
   }
@@ -133,8 +158,11 @@ function consumePostLoginReturnUrl() {
     if (!raw) return null;
     sessionStorage.removeItem(LOGIN_RETURN_KEY);
     const parsed = JSON.parse(raw);
-    if (!parsed || parsed.next !== "portfolio") return null;
-    return buildPortfolioReturnUrl(parsed.category);
+    if (!parsed) return null;
+    if (parsed.next === "portfolio") return buildPortfolioReturnUrl(parsed.category);
+    if (parsed.next === "booking") return buildBookingReturnUrl(parsed.pkg, parsed.service, parsed.scope);
+    if (parsed.next === "feedback") return buildFeedbackReturnUrl();
+    return null;
   } catch {
     return null;
   }

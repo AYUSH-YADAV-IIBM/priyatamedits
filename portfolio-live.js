@@ -1,4 +1,4 @@
-import { getPortalClient } from "./portal-core.js";
+import { escapeHTML, getPortalClient } from "./portal-core.js";
 
 (async function initializePublicPortfolio() {
   const projectUrl = "https://fsigcsdmaerpvyqyszwx.supabase.co";

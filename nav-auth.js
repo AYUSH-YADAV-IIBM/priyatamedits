@@ -70,7 +70,13 @@ if (desktopSlot || mobileSlot) {
     return link;
   }
 
+  function publishAuthState(detail) {
+    window.PRIYATAM_AUTH_STATE = detail;
+    window.dispatchEvent(new CustomEvent("priyatam:auth-changed", { detail }));
+  }
+
   function renderLoggedOut() {
+    publishAuthState({ session: null, profile: null });
     if (currentKey === "logged-out" &&
         (!desktopSlot || desktopSlot.querySelector(".login-link")) &&
         (!mobileSlot || mobileSlot.querySelector(".login-link"))) {
@@ -243,6 +249,7 @@ if (desktopSlot || mobileSlot) {
         (profile.role === "admin" ? "Admin" : "Account");
 
       renderAuthenticated({ name: displayName, role: profile.role });
+      publishAuthState({ session, profile: { ...profile, displayName } });
     } catch (error) {
       if (requestId !== authCheckId) return;
       console.error("Could not verify navbar auth state.", { code: error?.code });

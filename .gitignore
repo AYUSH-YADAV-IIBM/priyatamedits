@@ -2,3 +2,7 @@
 /_site/
 /.vscode/mcp.json
 /*.mp4
+.env
+.env.*
+supabase/.temp/
+*.zip

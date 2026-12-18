@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101820">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="googlebot" content="noindex, nofollow">
+  <title>Request &amp; Payment Status | Priyatam Edits</title>
+  <link rel="icon" href="profile.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Manrope:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="booking.css">
+</head>
+<body class="booking-page">
+  <header class="booking-header">
+    <div class="booking-header-inner">
+      <a class="booking-brand" href="index.html" aria-label="Priyatam Edits home">
+        <picture>
+          <source srcset="priyatam-avatar-thumb.webp" type="image/webp">
+          <img src="profile.png" alt="Priyatam Edits logo" width="38" height="38" decoding="async">
+        </picture>
+        <span>PRIYATAM<span>.</span></span>
+      </a>
+      <nav class="booking-nav" aria-label="Result navigation">
+        <a href="index.html">Website</a>
+        <a href="booking.html">Submit Another Request</a>
+        <a href="dashboard.html?view=payments">My Payments</a>
+        <a href="dashboard.html?view=orders">My Orders</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="booking-main">
+    <article class="booking-card status-result-card" aria-live="polite">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+        <span class="result-badge" id="result-badge" data-status="pending" style="margin-bottom:0;">Checking status</span>
+        <span class="test-mode-pill">RAZORPAY TEST MODE</span>
+      </div>
+      <h1 id="result-title" style="margin:0 0 10px;color:var(--text-heading,#F4F0E8);font-family:var(--font-display);font-size:clamp(26px,4vw,34px);">Request Confirmation</h1>
+      <p id="result-message" style="margin:0 0 18px;color:var(--text-secondary,#AAB4BC);">Reviewing your project request and transaction details…</p>
+
+      <div class="summary-meta" id="result-details">
+        <div><span>Booking ID</span><strong id="res-code">—</strong></div>
+        <div><span>Project</span><strong id="res-project">—</strong></div>
+        <div><span>Service / Status</span><strong id="res-service">—</strong></div>
+        <div><span>Amount Paid Now</span><strong id="res-amount">—</strong></div>
+        <div><span>Total Project Quotation</span><strong id="res-total">—</strong></div>
+        <div><span>Remaining Balance</span><strong id="res-remaining">—</strong></div>
+        <div><span>Razorpay Payment ID</span><strong id="res-payment-id">—</strong></div>
+        <div><span>Razorpay Order ID</span><strong id="res-order-id">—</strong></div>
+      </div>
+
+      <div class="result-actions">
+        <a class="btn-gold" href="dashboard.html?view=payments">Open My Payments →</a>
+        <a class="btn-outline" id="result-retry-btn" href="dashboard.html?view=payments" hidden>Retry Payment</a>
+        <a class="btn-outline" href="dashboard.html?view=orders">My Orders</a>
+        <a class="btn-outline" href="index.html">Back to Website</a>
+      </div>
+    </article>
+  </main>
+
+  <footer class="booking-footer">
+    <div class="booking-footer-inner">
+      <span>© 2026 Priyatam Edits. All rights reserved.</span>
+      <nav class="booking-footer-links" aria-label="Footer links">
+        <a href="privacy.html">Privacy Policy</a>
+        <a href="terms.html">Terms &amp; Conditions</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script src="supabase-config.js"></script>
+  <script type="module">
+    import { getPortalClient, humanize } from "./portal-core.js";
+
+    const params = new URLSearchParams(window.location.search);
+    const bookingId = params.get("booking_id");
+    const paymentRequestId = params.get("payment_request_id");
+    const statusParam = params.get("status") || "quote_pending";
+    const reasonParam = params.get("reason") || "";
+
+    const badge = document.getElementById("result-badge");
+    const title = document.getElementById("result-title");
+    const message = document.getElementById("result-message");
+    const retryBtn = document.getElementById("result-retry-btn");
+
+    function formatInr(paise) {
+      if (paise === null || paise === undefined) return "Pending Studio Quote";
+      return `INR ${(Number(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    function renderState(status, details = {}) {
+      const normalized = ["paid", "partial_paid", "failed", "quote_pending"].includes(status) ? status : "pending";
+      badge.dataset.status = (normalized === "paid" || normalized === "partial_paid")
+        ? "paid"
+        : normalized === "failed"
+          ? "failed"
+          : normalized === "quote_pending"
+            ? "custom_quote"
+            : "pending";
+
+      badge.textContent = normalized === "paid"
+        ? "Payment Verified"
+        : normalized === "partial_paid"
+          ? "Advance Verified"
+          : normalized === "failed"
+            ? "Payment Failed"
+            : normalized === "quote_pending"
+              ? "Project Request Received"
+              : "Awaiting Payment";
+
+      if (normalized === "paid" || normalized === "partial_paid") {
+        title.textContent = normalized === "partial_paid"
+          ? "Advance payment verified — receipt emailed."
+          : "Payment verified — receipt emailed.";
+        message.textContent = "Your transaction is verified via Razorpay and an official receipt has been emailed to your registered address. View or download it anytime in My Payments.";
+        retryBtn.hidden = true;
+      } else if (normalized === "failed") {
+        title.textContent = "Payment could not be completed.";
+        message.textContent = reasonParam || "Your project quotation remains active in My Payments. You can safely retry checkout there.";
+        retryBtn.href = paymentRequestId
+          ? `dashboard.html?view=payments&pay_request=${encodeURIComponent(paymentRequestId)}`
+          : "dashboard.html?view=payments";
+        retryBtn.hidden = false;
+      } else if (normalized === "quote_pending") {
+        title.textContent = "Your project brief has been received.";
+        message.textContent = "Priyatam Edits will review your footage and scope and send your private custom quotation via email and in-portal notification.";
+        retryBtn.hidden = true;
+      } else {
+        title.textContent = "Awaiting quotation confirmation.";
+        message.textContent = "Open My Payments in your dashboard to review quotations and complete payment when ready.";
+        retryBtn.hidden = true;
+      }
+
+      document.getElementById("res-code").textContent = details.code || params.get("code") || "—";
+      document.getElementById("res-project").textContent = details.project || "—";
+      document.getElementById("res-service").textContent = details.service || "—";
+      document.getElementById("res-amount").textContent = details.amount || "—";
+      document.getElementById("res-total").textContent = details.total || "Pending Studio Quote";
+      document.getElementById("res-remaining").textContent = details.remaining || "—";
+      document.getElementById("res-payment-id").textContent = details.paymentId || params.get("payment_id") || "—";
+      document.getElementById("res-order-id").textContent = details.orderId || params.get("order_id") || "—";
+    }
+
+    async function loadVerifiedState() {
+      renderState(statusParam);
+      if (!bookingId) return;
+      try {
+        const client = getPortalClient({ reuseAuthClient: false });
+        const { data: sessionData } = await client.auth.getSession();
+        if (!sessionData?.session) return;
+
+        const [{ data: booking }, { data: payments }] = await Promise.all([
+          client.from("bookings").select("*").eq("id", bookingId).maybeSingle(),
+          client.from("booking_payments")
+            .select("*")
+            .eq("booking_id", bookingId)
+            .order("created_at", { ascending: false })
+            .limit(1)
+        ]);
+
+        if (!booking) return;
+        const latestPay = payments?.[0];
+        const remainingPaise = booking.total_quoted_paise
+          ? Math.max(0, Number(booking.total_quoted_paise) - Number(booking.amount_paid_paise || 0))
+          : null;
+
+        let liveStatus = statusParam;
+        if (booking.payment_status === "paid" || latestPay?.status === "captured") {
+          liveStatus = booking.payment_status === "partial_paid" ? "partial_paid" : "paid";
+        } else if (booking.payment_status === "quote_pending") {
+          liveStatus = "quote_pending";
+        } else if (booking.payment_status === "failed" || latestPay?.status === "failed") {
+          liveStatus = "failed";
+        }
+
+        renderState(liveStatus, {
+          code: booking.booking_code,
+          project: booking.project_title,
+          service: `${booking.service_type} (${humanize(booking.order_status)})`,
+          amount: latestPay?.amount_paise ? formatInr(latestPay.amount_paise) : "—",
+          total: booking.total_quoted_paise ? formatInr(booking.total_quoted_paise) : "Pending Studio Quote",
+          remaining: remainingPaise !== null ? formatInr(remainingPaise) : "—",
+          paymentId: latestPay?.razorpay_payment_id || params.get("payment_id") || "—",
+          orderId: latestPay?.razorpay_order_id || params.get("order_id") || "—"
+        });
+      } catch {
+        // Preserve query-param fallback if unauthenticated or offline.
+      }
+    }
+
+    void loadVerifiedState();
+  </script>
+</body>
+</html>
