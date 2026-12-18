@@ -40,14 +40,24 @@ function showError(message) {
   errorBox.hidden = false;
 }
 
+function findBookingForProject(projectId) {
+  if (!projectId) return null;
+  return state.bookings.find((b) => b.project_id === projectId) || null;
+}
+
 function renderProjectCard(project) {
   const progress = Number(project.progress) || 0;
+  const linkedBooking = findBookingForProject(project.id);
+  const paymentSummary = linkedBooking
+    ? `<p class="payment-meta-line" style="margin-top:6px;"><strong>Quotation:</strong> ${escapeHTML(linkedBooking.total_quoted_paise ? formatCurrencyInr(linkedBooking.total_quoted_paise) : "Pending Quote")} &nbsp;|&nbsp; <span class="status-badge status-${escapeHTML(linkedBooking.payment_status)}">${escapeHTML(humanize(linkedBooking.payment_status))}</span></p>`
+    : "";
   return `
     <article class="project-card">
       <div class="project-card-head">
         <div><h3>${escapeHTML(project.title)}</h3><span class="status-badge status-${escapeHTML(project.status)}">${escapeHTML(humanize(project.status))}</span></div>
       </div>
       <p>${escapeHTML(project.description || "Your project details and updates will appear here.")}</p>
+      ${paymentSummary}
       <div class="progress-track" role="progressbar" aria-label="Project progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><span style="width:${progress}%"></span></div>
       <div class="progress-caption"><span>Progress</span><strong>${progress}%</strong></div>
       <div class="project-card-footer">
@@ -427,12 +437,26 @@ function renderRequests() {
     list.innerHTML = emptyState("No service requests yet.");
     return;
   }
-  list.innerHTML = state.requests.map((request) => `
-    <article class="stack-item">
-      <div class="stack-item-title"><span>${escapeHTML(request.service_type)}</span><span class="status-badge status-${escapeHTML(request.status)}">${escapeHTML(humanize(request.status))}</span></div>
-      <p>${escapeHTML(request.brief)}</p>
-      <small>Submitted ${escapeHTML(formatDate(request.created_at))}</small>
-    </article>`).join("");
+  const projectsById = new Map(state.projects.map((p) => [p.id, p]));
+  list.innerHTML = state.requests.map((request) => {
+    const linkedProj = request.project_id ? projectsById.get(request.project_id) : null;
+    const linkedBooking = state.bookings.find((b) =>
+      b.service_request_id === request.id || (request.project_id && b.project_id === request.project_id)
+    );
+    const metaParts = [`Submitted ${formatDate(request.created_at)}`];
+    if (linkedProj) metaParts.push(`Project: ${linkedProj.title}`);
+    if (linkedBooking) {
+      metaParts.push(
+        `Quote: ${linkedBooking.total_quoted_paise ? formatCurrencyInr(linkedBooking.total_quoted_paise) : "Pending"} (${humanize(linkedBooking.payment_status)})`
+      );
+    }
+    return `
+      <article class="stack-item">
+        <div class="stack-item-title"><span>${escapeHTML(request.service_type)}</span><span class="status-badge status-${escapeHTML(request.status)}">${escapeHTML(humanize(request.status))}</span></div>
+        <p>${escapeHTML(request.brief)}</p>
+        <small>${escapeHTML(metaParts.join(" · "))}</small>
+      </article>`;
+  }).join("");
 }
 
 function renderNotifications() {
@@ -606,7 +630,7 @@ async function loadPortalData() {
       .select("id, title, description, status, progress, due_date, created_at, updated_at")
       .order("created_at", { ascending: false }),
     state.client.from("service_requests")
-      .select("id, service_type, brief, status, created_at")
+      .select("id, project_id, service_type, brief, status, created_at")
       .eq("client_id", state.user.id)
       .order("created_at", { ascending: false }),
     state.client.from("notifications")
@@ -937,11 +961,27 @@ async function showProjectDetails(projectId) {
     return `<li><a href="${escapeHTML(data.signedUrl)}" target="_blank" rel="noopener noreferrer">${escapeHTML(item.file_name)} <span aria-hidden="true">↗</span></a></li>`;
   }));
   const revisions = revisionResult.data || [];
+  const linkedBooking = findBookingForProject(project.id);
+  const linkedPaymentHtml = linkedBooking
+    ? `
+      <h3>Quotation &amp; Payment</h3>
+      <p>
+        <strong>Order:</strong> ${escapeHTML(linkedBooking.booking_code)}
+        &nbsp;|&nbsp; <strong>Total Quotation:</strong> ${escapeHTML(formatCurrencyInr(linkedBooking.total_quoted_paise))}
+        &nbsp;|&nbsp; <strong>Paid:</strong> ${escapeHTML(formatCurrencyInr(linkedBooking.amount_paid_paise || 0, "INR 0.00"))}
+        &nbsp;|&nbsp; <span class="status-badge status-${escapeHTML(linkedBooking.payment_status)}">${escapeHTML(humanize(linkedBooking.payment_status))}</span>
+      </p>
+      <div class="dialog-actions" style="justify-content:flex-start;margin-bottom:12px;">
+        <button class="button button-quiet client-jump-view" type="button" data-jump-view="payments">Open My Payments →</button>
+        <button class="button button-quiet order-open-button" type="button" data-order-id="${escapeHTML(linkedBooking.id)}">Open Order Details →</button>
+      </div>`
+    : "";
   detail.innerHTML = `
     <div class="project-detail-block">
       <span class="status-badge status-${escapeHTML(project.status)}">${escapeHTML(humanize(project.status))}</span>
       <p>${escapeHTML(project.description || "No additional brief was added.")}</p>
       <p><strong>Progress:</strong> ${Number(project.progress) || 0}% &nbsp; <strong>Deadline:</strong> ${escapeHTML(formatDate(project.due_date))}</p>
+      ${linkedPaymentHtml}
       <h3>Deliverables</h3>
       ${links.length ? `<ul class="deliverable-list">${links.join("")}</ul>` : emptyState("No deliverables have been shared yet.")}
       <h3>Revision history</h3>
@@ -1121,8 +1161,15 @@ function bindNavigation() {
       downloadPaymentReceipt(receiptBtn.dataset.paymentId);
       return;
     }
+    const jumpBtn = event.target.closest(".client-jump-view");
+    if (jumpBtn) {
+      document.getElementById("project-detail-dialog")?.close();
+      switchView(jumpBtn.dataset.jumpView);
+      return;
+    }
     const orderButton = event.target.closest(".order-open-button");
     if (orderButton) {
+      document.getElementById("project-detail-dialog")?.close();
       void showOrderDetails(orderButton.dataset.orderId).catch((error) => {
         document.getElementById("order-detail-content").innerHTML =
           emptyState("Order details could not be loaded.");

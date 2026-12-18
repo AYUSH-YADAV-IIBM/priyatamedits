@@ -195,7 +195,11 @@ function renderProjects() {
     ? rows.map((project) => {
       const owner = clientById(project.client_id);
       const progress = Number(project.progress) || 0;
-      return `<tr><td><strong>${escapeHTML(project.title)}</strong><small class="table-subtext">${escapeHTML(project.description || "")}</small></td><td>${escapeHTML(owner?.full_name || owner?.email || "Client")}</td><td>${statusBadge(project.status)}</td><td><span>${progress}%</span><div class="mini-progress"><span style="width:${progress}%"></span></div></td><td>${escapeHTML(formatDate(project.due_date))}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-project" data-id="${escapeHTML(project.id)}">Edit</button><button class="text-button" type="button" data-action="manage-files" data-id="${escapeHTML(project.id)}">Files</button></td></tr>`;
+      const linkedBooking = state.bookings.find((b) => b.project_id === project.id);
+      const quoteBtn = linkedBooking
+        ? `<button class="text-button" type="button" data-action="quote-booking" data-id="${escapeHTML(linkedBooking.id)}">Send Quote</button>`
+        : `<button class="text-button" type="button" data-action="quote-project" data-id="${escapeHTML(project.id)}">Create Quote</button>`;
+      return `<tr><td><strong>${escapeHTML(project.title)}</strong><small class="table-subtext">${escapeHTML(project.description || "")}</small></td><td>${escapeHTML(owner?.full_name || owner?.email || "Client")}</td><td>${statusBadge(project.status)}</td><td><span>${progress}%</span><div class="mini-progress"><span style="width:${progress}%"></span></div></td><td>${escapeHTML(formatDate(project.due_date))}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-project" data-id="${escapeHTML(project.id)}">Edit</button><button class="text-button" type="button" data-action="manage-files" data-id="${escapeHTML(project.id)}">Files</button>${quoteBtn}</td></tr>`;
     }).join("")
     : noRows("No projects match these filters.", 6);
 }
@@ -210,7 +214,14 @@ function renderRequests() {
   document.getElementById("requests-table").innerHTML = rows.length
     ? rows.map((request) => {
       const owner = clientById(request.client_id);
-      return `<tr><td><strong>${escapeHTML(request.service_type)}</strong><small class="table-subtext">${escapeHTML(request.brief)}</small></td><td>${escapeHTML(owner?.full_name || owner?.email || "Client")}</td><td>${escapeHTML(formatDate(request.created_at))}</td><td>${statusBadge(request.status)}</td><td><div class="inline-action"><label class="sr-only" for="request-status-${escapeHTML(request.id)}">Update request status</label><select id="request-status-${escapeHTML(request.id)}" data-request-status="${escapeHTML(request.id)}">${requestStatuses.map((status) => `<option value="${status}" ${status === request.status ? "selected" : ""}>${escapeHTML(humanize(status))}</option>`).join("")}</select><button class="text-button" type="button" data-action="save-request-status" data-id="${escapeHTML(request.id)}">Save</button></div></td></tr>`;
+      const linkedBooking = findLinkedBookingForRequest(request);
+      const canQuote = ["accepted", "in_progress"].includes(request.status);
+      const quoteButton = linkedBooking
+        ? `<button class="text-button" type="button" data-action="quote-booking" data-id="${escapeHTML(linkedBooking.id)}">Send Quote →</button>`
+        : canQuote
+          ? `<button class="text-button" type="button" data-action="quote-service-request" data-id="${escapeHTML(request.id)}">Create Quote →</button>`
+          : "";
+      return `<tr><td><strong>${escapeHTML(request.service_type)}</strong><small class="table-subtext">${escapeHTML(request.brief)}</small></td><td>${escapeHTML(owner?.full_name || owner?.email || "Client")}</td><td>${escapeHTML(formatDate(request.created_at))}</td><td>${statusBadge(request.status)}</td><td><div class="inline-action"><label class="sr-only" for="request-status-${escapeHTML(request.id)}">Update request status</label><select id="request-status-${escapeHTML(request.id)}" data-request-status="${escapeHTML(request.id)}">${requestStatuses.map((status) => `<option value="${status}" ${status === request.status ? "selected" : ""}>${escapeHTML(humanize(status))}</option>`).join("")}</select><button class="text-button" type="button" data-action="save-request-status" data-id="${escapeHTML(request.id)}">Save</button>${quoteButton}</div></td></tr>`;
     }).join("")
     : noRows("No service requests match these filters.", 5);
 }
@@ -356,12 +367,133 @@ function defaultExpirationLocalInput() {
   return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
 }
 
+function findLinkedBookingForRequest(request) {
+  if (!request) return null;
+  return state.bookings.find((b) =>
+    b.service_request_id === request.id ||
+    (request.project_id && b.project_id === request.project_id)
+  ) || null;
+}
+
+function buildSyntheticPreviewTarget(clientId, projectTitle, subtitle) {
+  const owner = clientById(clientId);
+  return {
+    client_id: clientId,
+    client_name: owner?.full_name || owner?.email || "Client",
+    client_email: owner?.email || "",
+    booking_code: "AUTO-LINK ON SEND",
+    project_title: projectTitle || subtitle || "Custom Editing Project",
+    total_quoted_paise: null,
+    amount_paid_paise: 0
+  };
+}
+
+function resolveSelectedPaymentTarget() {
+  const rawVal = document.getElementById("pr-booking-select")?.value || "";
+  const selectedCustomerId = document.getElementById("pr-customer-select")?.value || "";
+  if (!rawVal) return null;
+
+  let target = null;
+  if (rawVal.startsWith("sr:")) {
+    const reqId = rawVal.slice(3);
+    const req = state.requests.find((r) => r.id === reqId);
+    if (!req || !["accepted", "in_progress"].includes(req.status)) return null;
+    const existing = findLinkedBookingForRequest(req);
+    if (existing) {
+      target = {
+        kind: "booking",
+        booking: existing,
+        bookingId: existing.id,
+        clientId: existing.client_id,
+        totalQuotedPaise: existing.total_quoted_paise,
+        amountPaidPaise: Math.max(0, Number(existing.amount_paid_paise || 0)),
+        previewBooking: existing
+      };
+    } else {
+      const linkedProj = req.project_id ? projectById(req.project_id) : null;
+      const previewBooking = buildSyntheticPreviewTarget(
+        req.client_id,
+        linkedProj?.title || req.service_type,
+        req.service_type
+      );
+      target = {
+        kind: "service_request",
+        sourceType: "service_request",
+        sourceId: req.id,
+        clientId: req.client_id,
+        totalQuotedPaise: null,
+        amountPaidPaise: 0,
+        previewBooking
+      };
+    }
+  } else if (rawVal.startsWith("proj:")) {
+    const projId = rawVal.slice(5);
+    const proj = projectById(projId);
+    if (!proj) return null;
+    const existing = state.bookings.find((b) => b.project_id === proj.id);
+    if (existing) {
+      target = {
+        kind: "booking",
+        booking: existing,
+        bookingId: existing.id,
+        clientId: existing.client_id,
+        totalQuotedPaise: existing.total_quoted_paise,
+        amountPaidPaise: Math.max(0, Number(existing.amount_paid_paise || 0)),
+        previewBooking: existing
+      };
+    } else {
+      const previewBooking = buildSyntheticPreviewTarget(proj.client_id, proj.title, "Client Project");
+      target = {
+        kind: "project",
+        sourceType: "project",
+        sourceId: proj.id,
+        clientId: proj.client_id,
+        totalQuotedPaise: null,
+        amountPaidPaise: 0,
+        previewBooking
+      };
+    }
+  } else {
+    const bookingId = rawVal.startsWith("booking:") ? rawVal.slice(8) : rawVal;
+    const booking = state.bookings.find((b) => b.id === bookingId);
+    if (!booking) return null;
+    target = {
+      kind: "booking",
+      booking,
+      bookingId: booking.id,
+      clientId: booking.client_id,
+      totalQuotedPaise: booking.total_quoted_paise,
+      amountPaidPaise: Math.max(0, Number(booking.amount_paid_paise || 0)),
+      previewBooking: booking
+    };
+  }
+
+  if (selectedCustomerId && target.clientId !== selectedCustomerId) {
+    return null;
+  }
+  return target;
+}
+
+function syncPaymentRequestSelectionNote(target) {
+  const noteEl = document.getElementById("pr-selection-note");
+  if (!noteEl) return;
+  if (!target || target.kind === "booking") {
+    noteEl.hidden = true;
+    noteEl.textContent = "";
+    return;
+  }
+  noteEl.hidden = false;
+  noteEl.textContent = target.kind === "service_request"
+    ? "Accepted service request selected — sending this quotation will link it to a single customer booking record automatically."
+    : "Client project selected — sending this quotation will link it to a customer booking record automatically.";
+}
+
 function computePaymentRequestBreakdown() {
-  const bookingId = document.getElementById("pr-booking-select")?.value || "";
-  const booking = state.bookings.find((b) => b.id === bookingId) || null;
+  const target = resolveSelectedPaymentTarget();
+  const booking = target?.previewBooking || null;
   const totalInr = Number(document.getElementById("pr-total-inr")?.value || 0);
   const totalPaise = Number.isFinite(totalInr) && totalInr > 0 ? Math.round(totalInr * 100) : 0;
-  const alreadyPaidPaise = booking ? Math.max(0, Number(booking.amount_paid_paise || 0)) : 0;
+  const alreadyPaidPaise = target ? target.amountPaidPaise : 0;
   const maxRemainingPaise = Math.max(0, totalPaise - alreadyPaidPaise);
   const paymentType = document.getElementById("pr-payment-type")?.value || "full";
   const advMode = document.getElementById("pr-advance-mode")?.value || "amount";
@@ -392,6 +524,7 @@ function computePaymentRequestBreakdown() {
 
   const remainingAfterPaise = Math.max(0, totalPaise - alreadyPaidPaise - payablePaise);
   return {
+    target,
     booking,
     paymentType,
     advancePct,
@@ -415,6 +548,7 @@ function updatePaymentRequestPreviewMetrics() {
   }
 
   const calc = computePaymentRequestBreakdown();
+  syncPaymentRequestSelectionNote(calc.target);
   const totalEl = document.getElementById("pr-summary-total");
   const paidEl = document.getElementById("pr-summary-paid");
   const payableEl = document.getElementById("pr-summary-payable");
@@ -426,7 +560,7 @@ function updatePaymentRequestPreviewMetrics() {
   if (remEl) remEl.textContent = formatInrPaise(calc.remainingAfterPaise, "INR 0.00");
 }
 
-function populatePaymentRequestSelectors(preferredBookingId = null) {
+function populatePaymentRequestSelectors(preferredTarget = null) {
   const custSelect = document.getElementById("pr-customer-select");
   const bookSelect = document.getElementById("pr-booking-select");
   const expInput = document.getElementById("pr-expires-at");
@@ -436,11 +570,29 @@ function populatePaymentRequestSelectors(preferredBookingId = null) {
     expInput.value = defaultExpirationLocalInput();
   }
 
-  if (preferredBookingId) {
-    const matchedBooking = state.bookings.find((b) => b.id === preferredBookingId);
+  const targetObj = typeof preferredTarget === "string"
+    ? { bookingId: preferredTarget }
+    : preferredTarget;
+
+  if (targetObj?.bookingId) {
+    const matchedBooking = state.bookings.find((b) => b.id === targetObj.bookingId);
     if (matchedBooking) {
       custSelect.dataset.pendingCustomer = matchedBooking.client_id;
-      bookSelect.dataset.pendingBooking = matchedBooking.id;
+      bookSelect.dataset.pendingBooking = `booking:${matchedBooking.id}`;
+    }
+  } else if (targetObj?.sourceType === "service_request" && targetObj?.sourceId) {
+    const req = state.requests.find((r) => r.id === targetObj.sourceId);
+    if (req) {
+      const existing = findLinkedBookingForRequest(req);
+      custSelect.dataset.pendingCustomer = req.client_id;
+      bookSelect.dataset.pendingBooking = existing ? `booking:${existing.id}` : `sr:${req.id}`;
+    }
+  } else if (targetObj?.sourceType === "project" && targetObj?.sourceId) {
+    const proj = projectById(targetObj.sourceId);
+    if (proj) {
+      const existing = state.bookings.find((b) => b.project_id === proj.id);
+      custSelect.dataset.pendingCustomer = proj.client_id;
+      bookSelect.dataset.pendingBooking = existing ? `booking:${existing.id}` : `proj:${proj.id}`;
     }
   }
 
@@ -454,10 +606,22 @@ function populatePaymentRequestSelectors(preferredBookingId = null) {
       customerMap.set(b.client_id, { id: b.client_id, name: b.client_name || b.client_email, email: b.client_email || "" });
     }
   });
+  state.requests.forEach((r) => {
+    if (!customerMap.has(r.client_id)) {
+      const owner = clientById(r.client_id);
+      customerMap.set(r.client_id, { id: r.client_id, name: owner?.full_name || owner?.email || "Client", email: owner?.email || "" });
+    }
+  });
+  state.projects.forEach((p) => {
+    if (!customerMap.has(p.client_id)) {
+      const owner = clientById(p.client_id);
+      customerMap.set(p.client_id, { id: p.client_id, name: owner?.full_name || owner?.email || "Client", email: owner?.email || "" });
+    }
+  });
 
   const customers = Array.from(customerMap.values());
   custSelect.innerHTML = '<option value="">Select customer account</option>' + customers
-    .map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)} (${escapeHTML(c.email)})</option>`)
+    .map((c) => `<option value="${escapeHTML(c.id)}">${escapeHTML(c.name)}${c.email ? ` (${escapeHTML(c.email)})` : ""}</option>`)
     .join("");
 
   if (prevCustomer && customerMap.has(prevCustomer)) {
@@ -465,27 +629,96 @@ function populatePaymentRequestSelectors(preferredBookingId = null) {
   }
 
   const selectedCustomerId = custSelect.value;
+  const linkedSrIds = new Set(state.bookings.map((b) => b.service_request_id).filter(Boolean));
+  const linkedProjIds = new Set(state.bookings.map((b) => b.project_id).filter(Boolean));
+
+  const projectIdsSet = new Set(state.projects.map((p) => p.id));
+  const linkedRequestByProjectId = new Map();
+  state.requests.forEach((r) => {
+    if (r.project_id && !linkedRequestByProjectId.has(r.project_id)) {
+      linkedRequestByProjectId.set(r.project_id, r);
+    }
+  });
+
   const eligibleBookings = selectedCustomerId
     ? state.bookings.filter((b) => b.client_id === selectedCustomerId)
     : state.bookings;
 
+  const eligibleRequests = (selectedCustomerId
+    ? state.requests.filter((r) => r.client_id === selectedCustomerId)
+    : state.requests
+  ).filter((r) =>
+    ["accepted", "in_progress"].includes(r.status) &&
+    !linkedSrIds.has(r.id) &&
+    !(r.project_id && linkedProjIds.has(r.project_id)) &&
+    !(r.project_id && projectIdsSet.has(r.project_id))
+  );
+
+  const eligibleProjects = (selectedCustomerId
+    ? state.projects.filter((p) => p.client_id === selectedCustomerId)
+    : state.projects
+  ).filter((p) => !linkedProjIds.has(p.id));
+
   const prevBooking = bookSelect.dataset.pendingBooking || bookSelect.value || "";
   delete bookSelect.dataset.pendingBooking;
 
-  bookSelect.innerHTML = '<option value="">Select customer project request</option>' + eligibleBookings
-    .map((b) => {
-      const quoteStr = b.total_quoted_paise ? formatInrPaise(b.total_quoted_paise) : "Unquoted";
-      return `<option value="${escapeHTML(b.id)}">${escapeHTML(b.booking_code)} · ${escapeHTML(b.project_title)} (${escapeHTML(quoteStr)})</option>`;
-    }).join("");
+  const optionParts = ['<option value="">Select customer project request</option>'];
+  const validValues = new Set();
 
-  if (prevBooking && eligibleBookings.some((b) => b.id === prevBooking)) {
-    bookSelect.value = prevBooking;
+  if (eligibleBookings.length) {
+    optionParts.push(
+      `<optgroup label="Bookings &amp; Quoted Projects">${eligibleBookings.map((b) => {
+        const val = `booking:${b.id}`;
+        validValues.add(val);
+        const quoteStr = b.total_quoted_paise ? formatInrPaise(b.total_quoted_paise) : "Unquoted";
+        return `<option value="${escapeHTML(val)}">${escapeHTML(b.booking_code)} · ${escapeHTML(b.project_title)} (${escapeHTML(quoteStr)})</option>`;
+      }).join("")}</optgroup>`
+    );
   }
 
-  const currentBooking = state.bookings.find((b) => b.id === bookSelect.value);
+  if (eligibleRequests.length) {
+    optionParts.push(
+      `<optgroup label="Accepted Service Requests (Ready to Link)">${eligibleRequests.map((r) => {
+        const val = `sr:${r.id}`;
+        validValues.add(val);
+        const ownerLabel = !selectedCustomerId ? `${clientById(r.client_id)?.full_name || "Client"} · ` : "";
+        const briefShort = String(r.brief || "").trim().slice(0, 48);
+        return `<option value="${escapeHTML(val)}">${escapeHTML(ownerLabel)}${escapeHTML(r.service_type)} (${escapeHTML(humanize(r.status))}${briefShort ? ` — ${escapeHTML(briefShort)}` : ""})</option>`;
+      }).join("")}</optgroup>`
+    );
+  }
+
+  if (eligibleProjects.length) {
+    optionParts.push(
+      `<optgroup label="Client Portal Projects (Ready to Link)">${eligibleProjects.map((p) => {
+        const val = `proj:${p.id}`;
+        validValues.add(val);
+        const ownerLabel = !selectedCustomerId ? `${clientById(p.client_id)?.full_name || "Client"} · ` : "";
+        const linkedReq = linkedRequestByProjectId.get(p.id);
+        const reqSuffix = linkedReq ? ` · Req: ${humanize(linkedReq.status)}` : "";
+        return `<option value="${escapeHTML(val)}">${escapeHTML(ownerLabel)}${escapeHTML(p.title)} (${escapeHTML(humanize(p.status))}${escapeHTML(reqSuffix)})</option>`;
+      }).join("")}</optgroup>`
+    );
+  }
+
+  if (selectedCustomerId && validValues.size === 0) {
+    optionParts.push('<option value="" disabled>No bookings, accepted service requests, or projects for this customer yet</option>');
+  }
+
+  bookSelect.innerHTML = optionParts.join("");
+
+  const normalizedPrev = validValues.has(prevBooking)
+    ? prevBooking
+    : (!prevBooking.includes(":") && validValues.has(`booking:${prevBooking}`) ? `booking:${prevBooking}` : "");
+
+  if (normalizedPrev) {
+    bookSelect.value = normalizedPrev;
+  }
+
+  const currentTarget = resolveSelectedPaymentTarget();
   const totalInput = document.getElementById("pr-total-inr");
-  if (currentBooking && totalInput && !totalInput.value && currentBooking.total_quoted_paise) {
-    totalInput.value = Math.round(currentBooking.total_quoted_paise / 100);
+  if (currentTarget?.totalQuotedPaise && totalInput && !totalInput.value) {
+    totalInput.value = Math.round(currentTarget.totalQuotedPaise / 100);
   }
   updatePaymentRequestPreviewMetrics();
 }
@@ -873,8 +1106,8 @@ async function callAdminEdgeAction(fnName, payload) {
 function validateAndBuildPaymentRequestPayload() {
   const feedback = document.getElementById("pr-form-feedback");
   const calc = computePaymentRequestBreakdown();
-  if (!calc.booking) {
-    setFeedback(feedback, "Select a customer and their project / booking.", "error");
+  if (!calc.target || !calc.booking) {
+    setFeedback(feedback, "Select a customer and their project, booking, or accepted service request.", "error");
     return null;
   }
   if (!Number.isInteger(calc.totalPaise) || calc.totalPaise < 100) {
@@ -892,12 +1125,20 @@ function validateAndBuildPaymentRequestPayload() {
     return null;
   }
   const instructions = (document.getElementById("pr-instructions")?.value || "").trim();
+  const targetRef = calc.target.kind === "booking"
+    ? { booking_id: calc.target.bookingId }
+    : {
+      source_type: calc.target.sourceType,
+      source_id: calc.target.sourceId,
+      customer_id: calc.target.clientId
+    };
   return {
+    target: calc.target,
     booking: calc.booking,
     calc,
     payload: {
       action: "send_payment_request",
-      booking_id: calc.booking.id,
+      ...targetRef,
       total_project_paise: calc.totalPaise,
       payment_type: calc.paymentType,
       advance_percentage: calc.advancePct,
@@ -962,6 +1203,9 @@ async function sendPaymentRequestSubmit() {
     document.getElementById("pr-instructions").value = "";
     document.getElementById("pr-advance-value").value = "";
     await loadData();
+    if (res.booking_id) {
+      populatePaymentRequestSelectors(res.booking_id);
+    }
   } catch (err) {
     setFeedback(feedback, err?.message || "Could not send payment request.", "error");
   } finally {
@@ -1005,6 +1249,45 @@ function openCreatePaymentRequestForBooking(bookingId) {
       typeSelect.value = "full";
     }
   }
+  updatePaymentRequestPreviewMetrics();
+}
+
+function openCreatePaymentRequestForProject(projectId) {
+  closeDialog(document.getElementById("client-profile-dialog"));
+  const proj = projectById(projectId);
+  if (!proj) return;
+  const linkedBooking = state.bookings.find((b) => b.project_id === proj.id);
+  if (linkedBooking) {
+    openCreatePaymentRequestForBooking(linkedBooking.id);
+    return;
+  }
+  switchView("payment-requests");
+  populatePaymentRequestSelectors({ sourceType: "project", sourceId: proj.id, clientId: proj.client_id });
+  const totalInput = document.getElementById("pr-total-inr");
+  const typeSelect = document.getElementById("pr-payment-type");
+  if (totalInput) totalInput.value = "";
+  if (typeSelect) typeSelect.value = "full";
+  updatePaymentRequestPreviewMetrics();
+}
+
+function openCreatePaymentRequestForServiceRequest(requestId) {
+  const req = state.requests.find((r) => r.id === requestId);
+  if (!req) return;
+  const linkedBooking = findLinkedBookingForRequest(req);
+  if (linkedBooking) {
+    openCreatePaymentRequestForBooking(linkedBooking.id);
+    return;
+  }
+  if (req.project_id && projectById(req.project_id)) {
+    openCreatePaymentRequestForProject(req.project_id);
+    return;
+  }
+  switchView("payment-requests");
+  populatePaymentRequestSelectors({ sourceType: "service_request", sourceId: req.id, clientId: req.client_id });
+  const totalInput = document.getElementById("pr-total-inr");
+  const typeSelect = document.getElementById("pr-payment-type");
+  if (totalInput) totalInput.value = "";
+  if (typeSelect) typeSelect.value = "full";
   updatePaymentRequestPreviewMetrics();
 }
 
@@ -1553,11 +1836,16 @@ async function updateRequestStatus(id) {
   const select = Array.from(document.querySelectorAll("[data-request-status]"))
     .find((item) => item.dataset.requestStatus === id);
   if (!select) return;
+  const nextStatus = select.value;
   const { error } = await state.client.from("service_requests")
-    .update({ status: select.value })
+    .update({ status: nextStatus })
     .eq("id", id);
   if (error) throw error;
-  showNotice("Request status updated.");
+  showNotice(
+    ["accepted", "in_progress"].includes(nextStatus)
+      ? "Request updated and linked to customer's Projects."
+      : "Request status updated."
+  );
   await loadData();
 }
 
@@ -1571,7 +1859,16 @@ function openClientProfile(id) {
   document.getElementById("client-profile-created").textContent = formatDate(client.created_at);
   const projects = state.projects.filter((project) => project.client_id === client.id);
   document.getElementById("client-profile-projects").innerHTML = projects.length
-    ? projects.map((project) => `<article class="stack-item"><div class="stack-item-title"><span>${escapeHTML(project.title)}</span>${statusBadge(project.status)}</div><p>${escapeHTML(project.description || "No project brief.")}</p><small>Deadline: ${escapeHTML(formatDate(project.due_date))}</small></article>`).join("")
+    ? projects.map((project) => {
+      const linkedBooking = state.bookings.find((b) => b.project_id === project.id);
+      const quoteMeta = linkedBooking
+        ? `<small>${escapeHTML(linkedBooking.booking_code)} · Quote: ${escapeHTML(formatInrPaise(linkedBooking.total_quoted_paise))} (${escapeHTML(humanize(linkedBooking.payment_status))})</small>`
+        : "";
+      const quoteAction = linkedBooking
+        ? `<button class="text-button" type="button" data-action="quote-booking" data-id="${escapeHTML(linkedBooking.id)}">Send Quote →</button>`
+        : `<button class="text-button" type="button" data-action="quote-project" data-id="${escapeHTML(project.id)}">Create Quote →</button>`;
+      return `<article class="stack-item"><div class="stack-item-title"><span>${escapeHTML(project.title)}</span>${statusBadge(project.status)}</div><p>${escapeHTML(project.description || "No project brief.")}</p><div class="stack-item-meta"><small>Deadline: ${escapeHTML(formatDate(project.due_date))}</small>${quoteMeta}</div><div class="inline-action" style="margin-top:8px;">${quoteAction}</div></article>`;
+    }).join("")
     : emptyState("No projects assigned yet.");
   showDialog(document.getElementById("client-profile-dialog"));
 }
@@ -2658,6 +2955,8 @@ function bindActions() {
     const actions = {
       "manage-booking": () => openBookingManageDialog(id),
       "quote-booking": () => openCreatePaymentRequestForBooking(id),
+      "quote-project": () => openCreatePaymentRequestForProject(id),
+      "quote-service-request": () => openCreatePaymentRequestForServiceRequest(id),
       "resend-receipt": () => resendPaymentReceipt(button),
       "delete-booking-deliverable": () => deleteBookingDeliverable(button),
       "view-client": () => openClientProfile(id),
@@ -2698,16 +2997,18 @@ function bindActions() {
     populatePaymentRequestSelectors();
   });
   document.getElementById("pr-booking-select")?.addEventListener("change", (event) => {
-    const selectedBooking = state.bookings.find((b) => b.id === event.currentTarget.value);
+    const selectedVal = event.currentTarget.value;
+    const custSelect = document.getElementById("pr-customer-select");
+    const target = resolveSelectedPaymentTarget();
+    if (target && custSelect && custSelect.value !== target.clientId) {
+      custSelect.dataset.pendingCustomer = target.clientId;
+      document.getElementById("pr-booking-select").dataset.pendingBooking = selectedVal;
+      populatePaymentRequestSelectors();
+      return;
+    }
     const totalInput = document.getElementById("pr-total-inr");
-    if (selectedBooking) {
-      const custSelect = document.getElementById("pr-customer-select");
-      if (custSelect && custSelect.value !== selectedBooking.client_id) {
-        custSelect.value = selectedBooking.client_id;
-      }
-      if (totalInput && selectedBooking.total_quoted_paise) {
-        totalInput.value = Math.round(selectedBooking.total_quoted_paise / 100);
-      }
+    if (target?.totalQuotedPaise && totalInput) {
+      totalInput.value = Math.round(target.totalQuotedPaise / 100);
     }
     updatePaymentRequestPreviewMetrics();
   });
