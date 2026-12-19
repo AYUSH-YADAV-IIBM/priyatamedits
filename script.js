@@ -509,9 +509,13 @@ function renderPortfolio(category = "client") {
             portfolioCategoryCount.textContent = "";
         } else if (data.videos.length > 0) {
             const count = data.videos.length;
-            portfolioCategoryCount.textContent = portfolioViewerAuthenticated
-                ? `${count} ${count === 1 ? "Video" : "Videos"}`
-                : `${count} Public · Members Vault`;
+            if (portfolioViewerAuthenticated && typeof animateVerifiedPortfolioCount === "function") {
+                animateVerifiedPortfolioCount(portfolioCategoryCount, count);
+            } else {
+                portfolioCategoryCount.textContent = portfolioViewerAuthenticated
+                    ? `${count} ${count === 1 ? "Video" : "Videos"}`
+                    : `${count} Public · Members Vault`;
+            }
         } else {
             portfolioCategoryCount.textContent = portfolioViewerAuthenticated
                 ? "0 Videos"
@@ -526,6 +530,9 @@ function renderPortfolio(category = "client") {
     if (portfolioStatus !== "ready") {
         const status = document.createElement("div");
         status.className = "portfolio-empty-state";
+        if (portfolioStatus === "loading") {
+            status.classList.add("is-loading-state");
+        }
         status.setAttribute("role", "status");
         status.textContent = portfolioStatus === "loading"
             ? "Loading published showcase videos…"
@@ -1154,6 +1161,10 @@ faqItems.forEach(item => {
 
     if (!question) return;
 
+    question.setAttribute(
+        "aria-expanded",
+        item.classList.contains("active") ? "true" : "false"
+    );
 
     question.addEventListener(
         "click",
@@ -1165,9 +1176,8 @@ faqItems.forEach(item => {
 
             faqItems.forEach(otherItem => {
 
-                otherItem.classList.remove(
-                    "active"
-                );
+                otherItem.classList.remove("active");
+                otherItem.querySelector(".faq-question")?.setAttribute("aria-expanded", "false");
 
             });
 
@@ -1175,6 +1185,7 @@ faqItems.forEach(item => {
             if (!isOpen) {
 
                 item.classList.add("active");
+                question.setAttribute("aria-expanded", "true");
 
             }
 
@@ -1285,11 +1296,24 @@ function updateBackToTop() {
 }
 
 
+const siteHeaderEl =
+    document.querySelector(".header");
+
+function updateHeaderScrollState() {
+    if (!siteHeaderEl) return;
+    siteHeaderEl.classList.toggle("is-scrolled", window.scrollY > 24);
+}
+
 window.addEventListener(
     "scroll",
-    updateBackToTop,
+    () => {
+        updateBackToTop();
+        updateHeaderScrollState();
+    },
     { passive: true }
 );
+
+updateHeaderScrollState();
 
 
 updateBackToTop();
@@ -2410,6 +2434,9 @@ document.addEventListener("DOMContentLoaded", function () {
             caseGrid.classList.remove("case-grid--mobile-unified");
             const statusEl = document.createElement("div");
             statusEl.className = "portfolio-empty-state";
+            if (portfolioStatus === "loading") {
+                statusEl.classList.add("is-loading-state");
+            }
             statusEl.setAttribute("role", "status");
             statusEl.textContent = portfolioStatus === "loading"
                 ? "Loading project showcase…"
@@ -2457,3 +2484,151 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     });
 })();
+
+/* =====================================
+   EDITORIAL MOTION & LOADING HELPERS
+===================================== */
+
+function prefersReducedMotion() {
+    return typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function animateVerifiedPortfolioCount(el, targetCount) {
+    if (!el || !Number.isInteger(targetCount) || targetCount <= 0) return;
+    const suffix = targetCount === 1 ? "Video" : "Videos";
+    if (prefersReducedMotion() || el.dataset.animatedCount === String(targetCount)) {
+        el.textContent = `${targetCount} ${suffix}`;
+        el.dataset.animatedCount = String(targetCount);
+        return;
+    }
+
+    el.dataset.animatedCount = String(targetCount);
+    const start = performance.now();
+    const duration = 380;
+
+    function tick(now) {
+        const progress = Math.min(1, (now - start) / duration);
+        const eased = 1 - ((1 - progress) ** 3);
+        const current = Math.max(1, Math.round(eased * targetCount));
+        el.textContent = `${current} ${current === 1 ? "Video" : "Videos"}`;
+        if (progress < 1) {
+            requestAnimationFrame(tick);
+        } else {
+            el.textContent = `${targetCount} ${suffix}`;
+        }
+    }
+
+    requestAnimationFrame(tick);
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+    const reviewsPending = document.querySelector("#reviews .none");
+    if (reviewsPending && reviewsPending.textContent.includes("Loading")) {
+        reviewsPending.classList.add("is-loading-state");
+    }
+
+    if (prefersReducedMotion() || !("IntersectionObserver" in window)) {
+        return;
+    }
+
+    const dividerSelectors = [
+        "#work",
+        "#services",
+        "#pricing",
+        "#about",
+        "#process",
+        "#why-choose",
+        "#trust-transparency",
+        "#faq",
+        "#contact",
+        "#feedback",
+        ".cta"
+    ];
+
+    const dividerSections = dividerSelectors
+        .map((sel) => document.querySelector(sel))
+        .filter(Boolean);
+
+    dividerSections.forEach((sec) => {
+        sec.classList.add("pe-divider-section");
+    });
+
+    const soloRevealSelectors = [
+        ".section-head",
+        "#about .about-brand-banner",
+        "#about .editor-profile-card",
+        "#pricing .pricing-3d-visual",
+        "#faq .container > .title",
+        "#contact .container > .title",
+        "#feedback .container > .title",
+        ".cta .container",
+        ".trust-heading"
+    ];
+
+    const staggerGroups = [
+        ".grid2 .service",
+        ".creative-grid .creative-card",
+        ".process-grid .process-card",
+        ".why-grid .why-card",
+        ".transparency-grid .transparency-card",
+        ".contact-grid .contact-box",
+        ".faq .faq-item",
+        ".trust-points > div"
+    ];
+
+    const revealTargets = [];
+    soloRevealSelectors.forEach((sel) => {
+        document.querySelectorAll(sel).forEach((el) => {
+            el.classList.add("pe-reveal");
+            revealTargets.push(el);
+        });
+    });
+
+    staggerGroups.forEach((sel) => {
+        document.querySelectorAll(sel).forEach((el, idx) => {
+            el.classList.add("pe-reveal");
+            el.style.transitionDelay = `${Math.min((idx % 4) * 55, 165)}ms`;
+            revealTargets.push(el);
+        });
+    });
+
+    document.documentElement.classList.add("pe-motion-ready");
+
+    function revealElement(el) {
+        if (el.classList.contains("pe-reveal")) el.classList.add("is-visible");
+        if (el.classList.contains("pe-divider-section")) el.classList.add("is-divider-visible");
+    }
+
+    const pendingNodes = new Set([...revealTargets, ...dividerSections]);
+
+    const revealObserver = new IntersectionObserver(
+        (entries, observer) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                revealElement(entry.target);
+                pendingNodes.delete(entry.target);
+                observer.unobserve(entry.target);
+            });
+        },
+        {
+            threshold: 0.08,
+            rootMargin: "0px 0px -24px 0px"
+        }
+    );
+
+    function flushVisibleOnScroll() {
+        const vh = window.innerHeight || 900;
+        pendingNodes.forEach((el) => {
+            if (el.getBoundingClientRect().top < vh * 0.96) {
+                revealElement(el);
+                pendingNodes.delete(el);
+                revealObserver.unobserve(el);
+            }
+        });
+    }
+
+    flushVisibleOnScroll();
+    pendingNodes.forEach((el) => revealObserver.observe(el));
+    window.addEventListener("scroll", flushVisibleOnScroll, { passive: true });
+});
