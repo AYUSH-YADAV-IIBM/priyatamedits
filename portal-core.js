@@ -1,4 +1,11 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import {
+  clearNavProfileCache,
+  computeInitials,
+  flushPendingAvatarForUser,
+  getSignedAvatarUrl,
+  writeNavProfileCache
+} from "./account-utils.js";
 
 const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
 let standaloneClient;

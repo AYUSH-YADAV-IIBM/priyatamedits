@@ -1,3 +1,4 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   createAdminClient,
   handleCorsPreflightOrReject,
@@ -8,6 +9,24 @@ import {
   requireActiveProfile,
   verifyAuthenticatedUser,
 } from "../_shared/booking_helpers.ts";
+
+async function fetchAdminAuditLogsSafely(
+  supabaseUrl: string,
+  publicKey: string,
+  authHeader: string | null,
+): Promise<unknown[]> {
+  if (!authHeader) return [];
+  try {
+    const userClient = createClient(supabaseUrl, publicKey, {
+      global: { headers: { Authorization: authHeader } },
+      auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false },
+    });
+    const { data, error } = await userClient.rpc("get_admin_audit_logs", { p_limit: 50 });
+    return !error && Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
 
 async function hasBusinessHistory(
   adminClient: ReturnType<typeof createAdminClient>,
@@ -99,7 +118,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       { data: projects },
       { data: serviceRequests },
       { data: bookingPayments },
-      { data: auditLogs },
+      auditLogs,
     ] = await Promise.all([
       adminClient
         .from("profiles")
@@ -121,7 +140,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .from("booking_payments")
         .select("id, client_id, booking_id, amount_paise, status, payment_gateway, raw_metadata, created_at")
         .order("created_at", { ascending: false }),
-      adminClient.rpc("get_admin_audit_logs", { p_limit: 50 }).catch(() => ({ data: [] })),
+      fetchAdminAuditLogsSafely(supabaseUrl, publicKey, req.headers.get("authorization")),
     ]);
 
     if (profErr) {
