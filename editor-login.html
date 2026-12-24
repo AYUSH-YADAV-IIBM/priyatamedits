@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Editor Login | Priyatam Edits</title>
+  <link rel="stylesheet" href="./editor-demo.css" />
+  <script src="./supabase-config.js"></script>
+</head>
+<body class="demo-page">
+  <main class="login-wrap" style="min-height:100vh;">
+    <section class="login-card" style="max-width:460px;">
+      <p class="demo-eyebrow">Priyatam Edits &middot; Studio Team</p>
+      <h1 class="demo-title" id="auth-heading">Editor Sign In</h1>
+      <p class="demo-subtitle" id="auth-sub">Access your assigned editing projects. Editor accounts are created by studio administration only.</p>
+
+      <div class="callout" style="margin-top:14px;font-size:12px;">
+        Public editor registration is disabled. Use the Gmail address and temporary password or invitation link provided by Priyatam Edits.
+      </div>
+
+      <div id="auth-msg" class="callout" hidden style="margin-top:12px;"></div>
+
+      <!-- 1. Sign In Form -->
+      <form id="form-login" style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">
+        <div class="form-field">
+          <label for="login-email">Gmail Address</label>
+          <input class="input" id="login-email" type="email" autocomplete="username" required placeholder="editor@gmail.com" />
+        </div>
+        <div class="form-field">
+          <label for="login-password">Password</label>
+          <div style="display:flex;gap:6px;">
+            <input class="input" id="login-password" type="password" autocomplete="current-password" required style="flex:1;" placeholder="Enter password" />
+            <button class="btn btn-sm btn-ghost" type="button" id="toggle-pw">Show</button>
+          </div>
+        </div>
+        <button class="btn btn-gold" type="submit" id="btn-login" style="margin-top:4px;padding:11px;">Sign In to Editor Portal</button>
+        <button class="btn btn-sm btn-ghost" type="button" id="btn-show-forgot">Forgot password / Request reset link</button>
+      </form>
+
+      <!-- 2. Forgot Password Form -->
+      <form id="form-forgot" hidden style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">
+        <div class="form-field">
+          <label for="forgot-email">Registered Editor Email</label>
+          <input class="input" id="forgot-email" type="email" required placeholder="editor@gmail.com" />
+        </div>
+        <button class="btn btn-gold" type="submit" id="btn-forgot" style="padding:11px;">Send Password Reset Link</button>
+        <button class="btn btn-sm btn-ghost" type="button" id="btn-back-login">&larr; Back to Sign In</button>
+      </form>
+
+      <!-- 3. Mandatory First-Login / Recovery Password Change Form -->
+      <form id="form-change-pw" hidden style="margin-top:16px;display:flex;flex-direction:column;gap:12px;">
+        <div class="callout revision" style="margin:0;">
+          <strong>Security requirement:</strong> Please set a new strong password (at least 10 characters with uppercase, lowercase, and a number) before entering your Editor Dashboard.
+        </div>
+        <div class="form-field">
+          <label for="new-pw">New Password</label>
+          <input class="input" id="new-pw" type="password" autocomplete="new-password" minlength="10" required placeholder="Minimum 10 characters" />
+        </div>
+        <div class="form-field">
+          <label for="confirm-pw">Confirm New Password</label>
+          <input class="input" id="confirm-pw" type="password" autocomplete="new-password" minlength="10" required placeholder="Re-enter new password" />
+        </div>
+        <button class="btn btn-gold" type="submit" id="btn-save-pw" style="padding:11px;">Save New Password &amp; Continue</button>
+        <button class="btn btn-sm btn-ghost" type="button" id="btn-cancel-pw">Sign Out</button>
+      </form>
+
+      <p style="margin:18px 0 0;font-size:12px;color:var(--text-muted);text-align:center;">
+        Need help? Contact <a href="mailto:Priyatamkumar84@gmail.com">Priyatamkumar84@gmail.com</a>
+      </p>
+    </section>
+  </main>
+
+  <script type="module">
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+    const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
+    const EDITOR_LOGIN_URL = "https://priyatamedits.in/editor-login.html";
+    const EDITOR_DASHBOARD_URL = "./editor-dashboard.html";
+
+    const msgEl = document.getElementById("auth-msg");
+    const headingEl = document.getElementById("auth-heading");
+    const subEl = document.getElementById("auth-sub");
+    const formLogin = document.getElementById("form-login");
+    const formForgot = document.getElementById("form-forgot");
+    const formChangePw = document.getElementById("form-change-pw");
+
+    function showMsg(text, kind = "info") {
+      msgEl.textContent = text;
+      msgEl.className = kind === "error" ? "callout revision" : (kind === "success" ? "callout success" : "callout");
+      msgEl.hidden = false;
+    }
+
+    function showView(name) {
+      formLogin.hidden = name !== "login";
+      formForgot.hidden = name !== "forgot";
+      formChangePw.hidden = name !== "change-pw";
+      if (name === "login") {
+        headingEl.textContent = "Editor Sign In";
+        subEl.textContent = "Access your assigned editing projects. Editor accounts are created by studio administration only.";
+      } else if (name === "forgot") {
+        headingEl.textContent = "Reset Editor Password";
+        subEl.textContent = "We will send a secure recovery link to your registered email address.";
+      } else {
+        headingEl.textContent = "Set New Password";
+        subEl.textContent = "Replace your temporary or recovered password to protect your account.";
+      }
+    }
+
+    function validateStrongPassword(pw) {
+      if (pw.length < 10) return "Password must be at least 10 characters long.";
+      if (!/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[0-9]/.test(pw)) {
+        return "Password must include uppercase, lowercase, and at least one number.";
+      }
+      return null;
+    }
+
+    const config = window.PRIYATAM_SUPABASE_CONFIG;
+    if (!config || config.url !== PROJECT_URL || typeof config.publishableKey !== "string" || !config.publishableKey.startsWith("sb_publishable_")) {
+      showMsg("Authentication is not configured. Check supabase-config.js.", "error");
+      document.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      throw new Error("Missing Supabase config for editor-login.html");
+    }
+
+    const supabase = createClient(PROJECT_URL, config.publishableKey, {
+      auth: {
+        autoRefreshToken: true,
+        detectSessionInUrl: true,
+        persistSession: true,
+      },
+    });
+
+    const hashParams = new URLSearchParams(window.location.hash.slice(1));
+    const isRecoveryLink = hashParams.get("type") === "recovery" || hashParams.get("type") === "invite";
+
+    async function verifyEditorSessionAndRoute(user, forcePasswordScreen = false) {
+      const [{ data: profile, error: pErr }, { data: ep, error: epErr }] = await Promise.all([
+        supabase
+          .from("profiles")
+          .select("id, role, account_status, block_reason")
+          .eq("id", user.id)
+          .maybeSingle(),
+        supabase
+          .from("editor_profiles")
+          .select("user_id, account_status, must_change_password")
+          .eq("user_id", user.id)
+          .maybeSingle(),
+      ]);
+
+      if (pErr || !profile) {
+        await supabase.auth.signOut().catch(() => {});
+        showMsg("Could not verify your editor account profile.", "error");
+        showView("login");
+        return;
+      }
+
+      if (profile.role !== "editor") {
+        await supabase.auth.signOut().catch(() => {});
+        showMsg("This login page is restricted to studio-provisioned editor accounts.", "error");
+        showView("login");
+        return;
+      }
+
+      if (profile.account_status !== "active" || (ep && ep.account_status !== "active")) {
+        await supabase.auth.signOut().catch(() => {});
+        showMsg(
+          `Your editor account is currently ${ep?.account_status || profile.account_status}. Contact Priyatamkumar84@gmail.com for assistance.`,
+          "error",
+        );
+        showView("login");
+        return;
+      }
+
+      if (forcePasswordScreen || ep?.must_change_password === true) {
+        showView("change-pw");
+        return;
+      }
+
+      window.location.replace(EDITOR_DASHBOARD_URL);
+    }
+
+    document.getElementById("toggle-pw").addEventListener("click", () => {
+      const input = document.getElementById("login-password");
+      const btn = document.getElementById("toggle-pw");
+      const showing = input.type === "text";
+      input.type = showing ? "password" : "text";
+      btn.textContent = showing ? "Show" : "Hide";
+    });
+
+    document.getElementById("btn-show-forgot").addEventListener("click", () => {
+      msgEl.hidden = true;
+      showView("forgot");
+    });
+
+    document.getElementById("btn-back-login").addEventListener("click", () => {
+      msgEl.hidden = true;
+      showView("login");
+    });
+
+    document.getElementById("btn-cancel-pw").addEventListener("click", async () => {
+      await supabase.auth.signOut().catch(() => {});
+      msgEl.hidden = true;
+      showView("login");
+    });
+
+    formLogin.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      msgEl.hidden = true;
+      const btn = document.getElementById("btn-login");
+      btn.disabled = true;
+      try {
+        const email = document.getElementById("login-email").value.trim().toLowerCase();
+        const password = document.getElementById("login-password").value;
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error || !data?.user) {
+          showMsg(error?.message || "Invalid email or password.", "error");
+          return;
+        }
+        await verifyEditorSessionAndRoute(data.user, false);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    formForgot.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("btn-forgot");
+      btn.disabled = true;
+      try {
+        const email = document.getElementById("forgot-email").value.trim().toLowerCase();
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: EDITOR_LOGIN_URL,
+        });
+        if (error) {
+          showMsg(error.message || "Could not send password reset link.", "error");
+          return;
+        }
+        showMsg("If that email belongs to an active editor account, a password reset link has been sent.", "success");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    formChangePw.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = document.getElementById("new-pw").value;
+      const confirmPw = document.getElementById("confirm-pw").value;
+      const err = validateStrongPassword(pw);
+      if (err) {
+        showMsg(err, "error");
+        return;
+      }
+      if (pw !== confirmPw) {
+        showMsg("Passwords do not match.", "error");
+        return;
+      }
+      const btn = document.getElementById("btn-save-pw");
+      btn.disabled = true;
+      try {
+        const { error: updErr } = await supabase.auth.updateUser({ password: pw });
+        if (updErr) {
+          showMsg(updErr.message || "Could not update password.", "error");
+          return;
+        }
+        await supabase.rpc("complete_editor_password_change");
+        showMsg("Password updated securely. Redirecting to your Editor Dashboard...", "success");
+        setTimeout(() => window.location.replace(EDITOR_DASHBOARD_URL), 700);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    // Check existing session / recovery link on load
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (sessionData?.session?.user) {
+      await verifyEditorSessionAndRoute(sessionData.session.user, isRecoveryLink);
+    }
+  </script>
+</body>
+</html>

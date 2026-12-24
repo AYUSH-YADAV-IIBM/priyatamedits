@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Editor Dashboard | Priyatam Edits</title>
+  <link rel="stylesheet" href="./editor-demo.css" />
+  <script src="./supabase-config.js"></script>
+</head>
+<body class="demo-page">
+  <div id="loading-screen" class="login-wrap" style="min-height:100vh;">
+    <div class="login-card" style="max-width:440px;text-align:center;">
+      <p class="demo-eyebrow">Priyatam Edits</p>
+      <h1 class="demo-title" style="font-size:20px;">Verifying Editor Session...</h1>
+      <p class="demo-subtitle">Checking your studio role and assignment permissions securely.</p>
+      <div id="auth-error" class="callout revision" hidden style="margin-top:16px;text-align:left;"></div>
+    </div>
+  </div>
+
+  <div id="editor-shell" class="demo-shell" style="min-height:100vh;" hidden>
+    <div id="sidebar-backdrop" class="demo-sidebar-backdrop" hidden></div>
+    <aside id="demo-sidebar" class="demo-sidebar" aria-label="Editor Dashboard Navigation">
+      <div class="demo-brand">
+        <p class="demo-brand-title">Editor Portal</p>
+        <p class="demo-brand-sub" id="sidebar-name">Priyatam Edits Team</p>
+      </div>
+
+      <nav class="demo-nav">
+        <button class="demo-nav-btn active" data-tab="all">
+          <span>My Assignments</span>
+          <span class="demo-nav-count" id="count-all">0</span>
+        </button>
+        <button class="demo-nav-btn" data-tab="new">
+          <span>New Assignments</span>
+          <span class="demo-nav-count" id="count-new">0</span>
+        </button>
+        <button class="demo-nav-btn" data-tab="in_progress">
+          <span>In Progress</span>
+          <span class="demo-nav-count" id="count-progress">0</span>
+        </button>
+        <button class="demo-nav-btn" data-tab="revisions">
+          <span>Revision Requests</span>
+          <span class="demo-nav-count" id="count-revisions">0</span>
+        </button>
+        <button class="demo-nav-btn" data-tab="completed">
+          <span>Completed Work</span>
+          <span class="demo-nav-count" id="count-completed">0</span>
+        </button>
+        <button class="demo-nav-btn" data-tab="earnings">
+          <span>Earnings &amp; Status</span>
+        </button>
+        <button class="demo-nav-btn" data-tab="profile">
+          <span>Profile</span>
+        </button>
+      </nav>
+
+      <div class="demo-sidebar-footer">
+        <button class="btn btn-sm btn-danger" id="btn-signout" type="button">Sign Out</button>
+      </div>
+    </aside>
+
+    <main class="demo-main">
+      <div class="demo-topbar">
+        <div class="demo-topbar-left">
+          <button class="demo-menu-toggle" id="btn-menu-toggle" type="button" aria-label="Toggle menu">&#9776;</button>
+          <div>
+            <p class="demo-eyebrow">Verified Editor Workspace</p>
+            <h1 class="demo-title" id="page-title">My Assignments</h1>
+            <p class="demo-subtitle">View only your assigned studio projects. Customer private contact details are hidden for privacy.</p>
+          </div>
+        </div>
+        <div class="demo-actions">
+          <button class="btn btn-sm" id="btn-refresh" type="button">Refresh</button>
+        </div>
+      </div>
+
+      <section class="stats-grid" id="editor-stats"></section>
+
+      <section class="panel" id="panel-list">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title" id="list-title">All Assigned Projects</h2>
+            <p class="panel-desc" id="list-desc">Update your status or submit a final cut link for Admin review.</p>
+          </div>
+        </div>
+        <div class="client-grid" id="assignments-grid"></div>
+      </section>
+
+      <section class="panel" id="panel-earnings" hidden>
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Earnings &amp; Payment Status</h2>
+            <p class="panel-desc">Studio-agreed payouts tracked strictly per assigned deliverable.</p>
+          </div>
+        </div>
+        <div class="table-wrap" id="earnings-wrap"></div>
+      </section>
+
+      <section class="panel" id="panel-profile" hidden>
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">My Editor Profile</h2>
+            <p class="panel-desc">Pricing and account status are managed by studio administration.</p>
+          </div>
+        </div>
+        <div id="profile-summary" style="margin-bottom:18px;"></div>
+        <form id="form-profile" class="form-grid">
+          <div class="form-field">
+            <label for="prof-availability">Availability</label>
+            <select class="select" id="prof-availability">
+              <option value="available">Available</option>
+              <option value="busy">Busy</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="prof-insta">Instagram Handle</label>
+            <input class="input" id="prof-insta" placeholder="@handle" />
+          </div>
+          <div class="form-field full">
+            <label for="prof-portfolio">Portfolio URL</label>
+            <input class="input" id="prof-portfolio" type="url" placeholder="https://..." />
+          </div>
+          <div class="form-field full">
+            <label for="prof-bio">Bio</label>
+            <textarea class="textarea" id="prof-bio"></textarea>
+          </div>
+          <div class="form-field full" style="flex-direction:row;gap:10px;">
+            <button class="btn btn-gold" type="submit">Save Profile Changes</button>
+            <button class="btn btn-ghost" type="button" id="btn-reset-my-pw">Send Password Reset Email</button>
+          </div>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- Submit Delivery Modal -->
+  <div class="modal-backdrop" id="modal-submit" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-submit-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-submit-title">Submit Final Video Link</h2>
+        <button class="btn btn-sm btn-ghost" type="button" id="btn-close-submit">&times;</button>
+      </div>
+      <form id="form-submit">
+        <input type="hidden" id="submit-id" />
+        <p class="panel-desc" id="submit-meta" style="margin-bottom:12px;"></p>
+        <div class="form-field" style="margin-bottom:12px;">
+          <label for="submit-url">Final Cut URL (https://) *</label>
+          <input class="input" id="submit-url" type="url" required placeholder="https://drive.google.com/..." />
+        </div>
+        <div class="form-field">
+          <label for="submit-note">Delivery Notes</label>
+          <textarea class="textarea" id="submit-note" placeholder="Export details, revisions addressed..."></textarea>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" type="button" id="btn-cancel-submit">Cancel</button>
+          <button class="btn btn-gold" type="submit">Submit for Review</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module">
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+    const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
+    const EDITOR_LOGIN_URL = "https://priyatamedits.in/editor-login.html";
+
+    const STATUS_LABELS = {
+      assigned: "New Assignment",
+      in_progress: "In Progress",
+      submitted: "Submitted",
+      revision_requested: "Revision Requested",
+      approved: "Approved",
+      completed: "Completed",
+    };
+
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const fmtInr = (paise) => "₹" + Math.round(Number(paise || 0) / 100).toLocaleString("en-IN");
+    const toast = (msg) => {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.hidden = true; }, 3200);
+    };
+
+    const config = window.PRIYATAM_SUPABASE_CONFIG;
+    if (!config || config.url !== PROJECT_URL || typeof config.publishableKey !== "string" || !config.publishableKey.startsWith("sb_publishable_")) {
+      const err = document.getElementById("auth-error");
+      err.textContent = "Supabase configuration missing.";
+      err.hidden = false;
+      throw new Error("Missing Supabase config");
+    }
+
+    const supabase = createClient(PROJECT_URL, config.publishableKey, {
+      auth: { autoRefreshToken: true, detectSessionInUrl: false, persistSession: true },
+    });
+
+    let currentTab = "all";
+    let userRecord = null;
+    let profileRecord = null;
+    let editorMeta = null;
+    let assignments = [];
+
+    function badge(cls, label) {
+      return `<span class="badge badge-${esc(cls)}">${esc(label)}</span>`;
+    }
+
+    async function verifyAndLoad() {
+      const { data: sess } = await supabase.auth.getSession();
+      if (!sess?.session?.user) {
+        window.location.replace("./editor-login.html");
+        return;
+      }
+      userRecord = sess.session.user;
+
+      const [{ data: profile, error: pErr }, { data: ep, error: epErr }] = await Promise.all([
+        supabase.from("profiles").select("id, full_name, email, avatar_path, role, account_status").eq("id", userRecord.id).maybeSingle(),
+        supabase.from("editor_profiles").select("*").eq("user_id", userRecord.id).maybeSingle(),
+      ]);
+
+      if (pErr || !profile || profile.role !== "editor" || profile.account_status !== "active" || epErr || !ep || ep.account_status !== "active") {
+        await supabase.auth.signOut().catch(() => {});
+        const errEl = document.getElementById("auth-error");
+        errEl.textContent = "Access denied: active studio-provisioned editor account required.";
+        errEl.hidden = false;
+        setTimeout(() => window.location.replace("./editor-login.html"), 1800);
+        return;
+      }
+
+      if (ep.must_change_password) {
+        window.location.replace("./editor-login.html");
+        return;
+      }
+
+      profileRecord = profile;
+      editorMeta = ep;
+
+      const { data: rows, error: aErr } = await supabase.rpc("get_editor_my_assignments");
+      if (aErr) {
+        toast("Could not load assignments.");
+        assignments = [];
+      } else {
+        assignments = Array.isArray(rows) ? rows : [];
+      }
+
+      document.getElementById("loading-screen").hidden = true;
+      document.getElementById("editor-shell").hidden = false;
+      document.getElementById("sidebar-name").textContent = profile.full_name || profile.email;
+      render();
+    }
+
+    function render() {
+      const newList = assignments.filter((a) => a.status === "assigned");
+      const inProg = assignments.filter((a) => a.status === "in_progress" || a.status === "submitted");
+      const revs = assignments.filter((a) => a.status === "revision_requested");
+      const done = assignments.filter((a) => a.status === "approved" || a.status === "completed");
+
+      const totalEarned = assignments.reduce((s, a) => s + Number(a.editor_payout_paise || 0), 0);
+      const paidEarned = assignments.filter((a) => a.payout_status === "paid").reduce((s, a) => s + Number(a.editor_payout_paise || 0), 0);
+
+      document.getElementById("count-all").textContent = assignments.length;
+      document.getElementById("count-new").textContent = newList.length;
+      document.getElementById("count-progress").textContent = inProg.length;
+      document.getElementById("count-revisions").textContent = revs.length;
+      document.getElementById("count-completed").textContent = done.length;
+
+      document.getElementById("editor-stats").innerHTML = `
+        <div class="stat-card"><div class="stat-label">Assigned</div><div class="stat-value">${assignments.length}</div><div class="stat-meta">${newList.length} new</div></div>
+        <div class="stat-card"><div class="stat-label">Revision Requests</div><div class="stat-value" style="color:${revs.length ? "var(--red)" : "var(--green)"}">${revs.length}</div><div class="stat-meta">${inProg.length} in progress/review</div></div>
+        <div class="stat-card"><div class="stat-label">Total Payouts</div><div class="stat-value gold">${fmtInr(totalEarned)}</div><div class="stat-meta">Paid: ${fmtInr(paidEarned)}</div></div>
+        <div class="stat-card"><div class="stat-label">Pending Payout</div><div class="stat-value">${fmtInr(totalEarned - paidEarned)}</div><div class="stat-meta">Admin managed</div></div>
+      `;
+
+      const showList = ["all", "new", "in_progress", "revisions", "completed"].includes(currentTab);
+      document.getElementById("panel-list").hidden = !showList;
+      document.getElementById("panel-earnings").hidden = currentTab !== "earnings";
+      document.getElementById("panel-profile").hidden = currentTab !== "profile";
+
+      const map = { all: assignments, new: newList, in_progress: inProg, revisions: revs, completed: done };
+      const activeRows = map[currentTab] || assignments;
+      const grid = document.getElementById("assignments-grid");
+      grid.innerHTML = activeRows.length
+        ? activeRows.map((a) => `
+          <article class="project-card">
+            <div class="project-card-top">
+              <div>
+                <div style="font-size:11.5px;color:var(--text-muted)">${esc(a.service_type)} &middot; ${esc(a.role_label)}</div>
+                <h3 class="project-title">${esc(a.project_title)}</h3>
+              </div>
+              ${badge(a.status, STATUS_LABELS[a.status] || a.status)}
+            </div>
+            <div style="font-size:12.5px;color:var(--text-secondary)"><strong>Deadline:</strong> ${esc(a.due_date || "To be confirmed")}</div>
+            ${a.brief_for_editor ? `<div style="font-size:12.5px;background:rgba(16,24,32,0.4);padding:10px 12px;border-radius:8px;"><strong>Brief:</strong> ${esc(a.brief_for_editor)}</div>` : ""}
+            ${a.source_url ? `<div style="font-size:12.5px;"><strong>Source Footage:</strong> <a href="${esc(a.source_url)}" target="_blank" rel="noopener noreferrer">Open Source Link</a></div>` : ""}
+            ${a.delivery_url ? `<div style="font-size:12.5px;"><strong>Submitted Cut:</strong> <a href="${esc(a.delivery_url)}" target="_blank" rel="noopener noreferrer">View Delivery</a></div>` : ""}
+            ${a.revision_note ? `<div class="callout revision" style="margin:0;"><strong>Revision Notes:</strong> ${esc(a.revision_note)}</div>` : ""}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid rgba(198,166,107,0.14);">
+              <span style="font-size:12.5px;">Payout: <strong style="color:var(--gold)">${fmtInr(a.editor_payout_paise)}</strong> ${badge(a.payout_status, a.payout_status === "paid" ? "Paid" : "Pending")}</span>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${["assigned", "revision_requested"].includes(a.status) ? `<button class="btn btn-sm" type="button" data-start="${esc(a.id)}">Start Editing</button>` : ""}
+              ${["assigned", "in_progress", "revision_requested"].includes(a.status) ? `<button class="btn btn-sm btn-gold" type="button" data-submit="${esc(a.id)}">Submit Final Cut</button>` : ""}
+            </div>
+          </article>
+        `).join("")
+        : `<p class="panel-desc">No assignments in this category right now.</p>`;
+
+      document.getElementById("earnings-wrap").innerHTML = assignments.length
+        ? `<table class="demo-table"><thead><tr><th>Project</th><th>Role</th><th>Status</th><th>Payout</th><th>Payment Status</th></tr></thead><tbody>
+          ${assignments.map((a) => `<tr><td><strong>${esc(a.project_title)}</strong></td><td>${esc(a.role_label)}</td><td>${badge(a.status, STATUS_LABELS[a.status] || a.status)}</td><td style="color:var(--gold);font-weight:700;">${fmtInr(a.editor_payout_paise)}</td><td>${badge(a.payout_status, a.payout_status === "paid" ? "Paid" : "Pending")}</td></tr>`).join("")}
+          </tbody></table>`
+        : `<p class="panel-desc">No earnings recorded yet.</p>`;
+
+      document.getElementById("profile-summary").innerHTML = `
+        <div class="callout" style="margin:0;">
+          <strong>${esc(profileRecord.full_name || "Editor")}</strong> &middot; ${esc(profileRecord.email)}<br/>
+          Specialization: <strong>${esc(editorMeta.specialization)}</strong> &middot;
+          Rates: <strong>${fmtInr(editorMeta.per_video_rate_paise)}</strong>/video &middot; <strong>${fmtInr(editorMeta.per_project_rate_paise)}</strong>/project
+        </div>
+      `;
+      document.getElementById("prof-availability").value = editorMeta.availability_status || "available";
+      document.getElementById("prof-insta").value = editorMeta.instagram_handle || "";
+      document.getElementById("prof-portfolio").value = editorMeta.portfolio_url || "";
+      document.getElementById("prof-bio").value = editorMeta.bio || "";
+    }
+
+    document.querySelectorAll(".demo-nav-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        currentTab = b.dataset.tab;
+        document.querySelectorAll(".demo-nav-btn").forEach((x) => x.classList.toggle("active", x === b));
+        document.getElementById("page-title").textContent = b.querySelector("span").textContent;
+        document.getElementById("demo-sidebar").classList.remove("open");
+        document.getElementById("sidebar-backdrop").hidden = true;
+        render();
+      });
+    });
+
+    document.addEventListener("click", async (e) => {
+      const startBtn = e.target.closest("[data-start]");
+      if (startBtn) {
+        const { error } = await supabase.from("editor_assignments").update({ status: "in_progress" }).eq("id", startBtn.dataset.start);
+        if (error) return toast(error.message || "Could not update status.");
+        toast("Marked In Progress.");
+        await verifyAndLoad();
+        return;
+      }
+      const subBtn = e.target.closest("[data-submit]");
+      if (subBtn) {
+        const item = assignments.find((x) => x.id === subBtn.dataset.submit);
+        if (!item) return;
+        document.getElementById("submit-id").value = item.id;
+        document.getElementById("submit-meta").textContent = item.project_title;
+        document.getElementById("submit-url").value = item.delivery_url || "";
+        document.getElementById("submit-note").value = item.delivery_note || "";
+        document.getElementById("modal-submit").hidden = false;
+      }
+    });
+
+    document.getElementById("form-submit").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const id = document.getElementById("submit-id").value;
+      const url = document.getElementById("submit-url").value.trim();
+      const note = document.getElementById("submit-note").value.trim();
+      const { error } = await supabase
+        .from("editor_assignments")
+        .update({ status: "submitted", delivery_url: url, delivery_note: note })
+        .eq("id", id);
+      if (error) return toast(error.message || "Could not submit delivery.");
+      document.getElementById("modal-submit").hidden = true;
+      toast("Final cut submitted for Admin review.");
+      await verifyAndLoad();
+    });
+
+    document.getElementById("form-profile").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const { error } = await supabase
+        .from("editor_profiles")
+        .update({
+          availability_status: document.getElementById("prof-availability").value,
+          instagram_handle: document.getElementById("prof-insta").value.trim() || null,
+          portfolio_url: document.getElementById("prof-portfolio").value.trim() || null,
+          bio: document.getElementById("prof-bio").value.trim(),
+        })
+        .eq("user_id", userRecord.id);
+      if (error) return toast(error.message || "Could not update profile.");
+      toast("Profile updated.");
+      await verifyAndLoad();
+    });
+
+    document.getElementById("btn-reset-my-pw").addEventListener("click", async () => {
+      const { error } = await supabase.auth.resetPasswordForEmail(profileRecord.email, { redirectTo: EDITOR_LOGIN_URL });
+      if (error) return toast(error.message || "Could not send reset email.");
+      toast("Password reset link sent to your email.");
+    });
+
+    document.getElementById("btn-signout").addEventListener("click", async () => {
+      await supabase.auth.signOut().catch(() => {});
+      window.location.replace("./editor-login.html");
+    });
+
+    document.getElementById("btn-refresh").addEventListener("click", verifyAndLoad);
+    document.getElementById("btn-close-submit").addEventListener("click", () => { document.getElementById("modal-submit").hidden = true; });
+    document.getElementById("btn-cancel-submit").addEventListener("click", () => { document.getElementById("modal-submit").hidden = true; });
+    document.getElementById("btn-menu-toggle").addEventListener("click", () => {
+      document.getElementById("demo-sidebar").classList.add("open");
+      document.getElementById("sidebar-backdrop").hidden = false;
+    });
+    document.getElementById("sidebar-backdrop").addEventListener("click", () => {
+      document.getElementById("demo-sidebar").classList.remove("open");
+      document.getElementById("sidebar-backdrop").hidden = true;
+    });
+
+    verifyAndLoad();
+  </script>
+</body>
+</html>

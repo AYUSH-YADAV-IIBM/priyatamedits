@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Admin — Editor Management | Priyatam Edits</title>
+  <link rel="stylesheet" href="./editor-demo.css" />
+  <script src="./supabase-config.js"></script>
+</head>
+<body class="demo-page">
+  <div id="gate-screen" class="login-wrap" style="min-height:100vh;">
+    <div class="login-card" style="max-width:440px;text-align:center;">
+      <p class="demo-eyebrow">Priyatam Edits &middot; Admin</p>
+      <h1 class="demo-title" style="font-size:20px;">Verifying Administrator Access...</h1>
+      <div id="gate-error" class="callout revision" hidden style="margin-top:16px;text-align:left;"></div>
+    </div>
+  </div>
+
+  <div id="admin-shell" class="demo-shell" style="min-height:100vh;" hidden>
+    <div id="sidebar-backdrop" class="demo-sidebar-backdrop" hidden></div>
+    <aside id="demo-sidebar" class="demo-sidebar" aria-label="Admin Editor Management">
+      <div class="demo-brand">
+        <p class="demo-brand-title">Priyatam Edits</p>
+        <p class="demo-brand-sub">Admin &middot; Editor Management</p>
+      </div>
+      <nav class="demo-nav">
+        <button class="demo-nav-btn active" data-tab="editors"><span>Editors Roster</span><span class="demo-nav-count" id="cnt-editors">0</span></button>
+        <button class="demo-nav-btn" data-tab="assignments"><span>Project Assignments</span><span class="demo-nav-count" id="cnt-assign">0</span></button>
+      </nav>
+      <div class="demo-sidebar-footer">
+        <a class="btn btn-sm btn-ghost" href="./admin.html">&larr; Back to Admin Portal</a>
+        <a class="btn btn-sm" href="./editor-login.html" target="_blank" rel="noopener">Open Editor Login</a>
+      </div>
+    </aside>
+
+    <main class="demo-main">
+      <div class="demo-topbar">
+        <div class="demo-topbar-left">
+          <button class="demo-menu-toggle" id="btn-menu-toggle" type="button" aria-label="Toggle menu">&#9776;</button>
+          <div>
+            <p class="demo-eyebrow">Admin-Only Provisioning</p>
+            <h1 class="demo-title">Editor Management</h1>
+            <p class="demo-subtitle">Provision verified editor logins via Supabase Auth Admin API, control access, and manage assignments.</p>
+          </div>
+        </div>
+        <div class="demo-actions">
+          <button class="btn btn-sm" id="btn-assign-project" type="button">+ Assign Project</button>
+          <button class="btn btn-gold" id="btn-add-editor" type="button">+ Add Editor</button>
+        </div>
+      </div>
+
+      <section class="panel" id="panel-editors">
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Provisioned Editor Accounts</h2>
+            <p class="panel-desc">No plaintext passwords are stored in the database. Public editor signup is disabled.</p>
+          </div>
+        </div>
+        <div class="editors-grid" id="editors-grid"></div>
+      </section>
+
+      <section class="panel" id="panel-assignments" hidden>
+        <div class="panel-header">
+          <div>
+            <h2 class="panel-title">Editor Assignments &amp; Payouts</h2>
+            <p class="panel-desc">Review editor submissions, approve/complete work, request revisions, or toggle payout status.</p>
+          </div>
+        </div>
+        <div class="table-wrap" id="assignments-wrap"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Add / Edit Editor -->
+  <div class="modal-backdrop" id="modal-editor" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-ed-title">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modal-ed-title">Add Editor Account</h2>
+        <button class="btn btn-sm btn-ghost" type="button" data-close="modal-editor">&times;</button>
+      </div>
+      <form id="form-editor">
+        <input type="hidden" id="ed-id" />
+        <div class="form-grid">
+          <div class="form-field"><label for="ed-name">Full Name *</label><input class="input" id="ed-name" required /></div>
+          <div class="form-field"><label for="ed-email">Gmail Address *</label><input class="input" id="ed-email" type="email" required placeholder="name@gmail.com" /></div>
+          <div class="form-field"><label for="ed-spec">Specialization *</label><input class="input" id="ed-spec" required placeholder="Reels / Cinematic / Color" /></div>
+          <div class="form-field"><label for="ed-insta">Instagram Handle</label><input class="input" id="ed-insta" placeholder="@handle" /></div>
+          <div class="form-field"><label for="ed-video-rate">Per-Video Pricing (INR)</label><input class="input" id="ed-video-rate" type="number" min="0" value="0" /></div>
+          <div class="form-field"><label for="ed-project-rate">Project Pricing (INR)</label><input class="input" id="ed-project-rate" type="number" min="0" value="0" /></div>
+          <div class="form-field">
+            <label for="ed-avail">Availability</label>
+            <select class="select" id="ed-avail">
+              <option value="available">Available</option>
+              <option value="busy">Busy</option>
+              <option value="inactive">Inactive</option>
+            </select>
+          </div>
+          <div class="form-field" id="wrap-status">
+            <label for="ed-status">Account Status</label>
+            <select class="select" id="ed-status">
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+              <option value="suspended">Suspended</option>
+            </select>
+          </div>
+          <div class="form-field" id="wrap-provision">
+            <label for="ed-mode">Onboarding Method</label>
+            <select class="select" id="ed-mode">
+              <option value="temp_password">Generate Temporary Password (Require change on 1st login)</option>
+              <option value="invite">Send Secure Invite Email</option>
+            </select>
+          </div>
+          <div class="form-field"><label for="ed-portfolio">Portfolio URL</label><input class="input" id="ed-portfolio" type="url" placeholder="https://..." /></div>
+          <div class="form-field full"><label for="ed-avatar">Profile Photo (PNG/JPEG/WebP, max 2 MB)</label><input class="input" id="ed-avatar" type="file" accept="image/png,image/jpeg,image/webp" /></div>
+          <div class="form-field full"><label for="ed-bio">Bio</label><textarea class="textarea" id="ed-bio"></textarea></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" type="button" data-close="modal-editor">Cancel</button>
+          <button class="btn btn-gold" type="submit" id="btn-save-editor">Save Editor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: One-Time Temporary Password -->
+  <div class="modal-backdrop" id="modal-temp-pw" hidden>
+    <div class="modal" role="dialog" aria-modal="true" style="max-width:460px;">
+      <div class="modal-header">
+        <h2 class="modal-title">Editor Account Created</h2>
+        <button class="btn btn-sm btn-ghost" type="button" data-close="modal-temp-pw">&times;</button>
+      </div>
+      <div class="callout revision"><strong>Shown once only:</strong> This temporary password is not saved in the database or logs. Copy and share it securely with the editor. They will be required to change it on first login.</div>
+      <p style="font-size:13px;"><strong>Login Page:</strong> <code>/editor-login.html</code></p>
+      <p style="font-size:13px;"><strong>Email:</strong> <span id="tp-email"></span></p>
+      <div style="display:flex;gap:8px;align-items:center;margin-top:10px;">
+        <input class="input" id="tp-value" readonly style="flex:1;font-family:monospace;" />
+        <button class="btn btn-gold btn-sm" type="button" id="btn-copy-tp">Copy</button>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-sm" type="button" data-close="modal-temp-pw">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Assign Project -->
+  <div class="modal-backdrop" id="modal-assign" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h2 class="modal-title">Assign Project to Editor</h2>
+        <button class="btn btn-sm btn-ghost" type="button" data-close="modal-assign">&times;</button>
+      </div>
+      <form id="form-assign" class="form-grid">
+        <div class="form-field"><label for="as-project">Project *</label><select class="select" id="as-project" required></select></div>
+        <div class="form-field"><label for="as-editor">Editor *</label><select class="select" id="as-editor" required></select></div>
+        <div class="form-field"><label for="as-role">Role Label</label><input class="input" id="as-role" value="Lead Editor" /></div>
+        <div class="form-field"><label for="as-payout">Editor Payout (INR)</label><input class="input" id="as-payout" type="number" min="0" value="0" /></div>
+        <div class="form-field"><label for="as-due">Due Date</label><input class="input" id="as-due" type="date" /></div>
+        <div class="form-field"><label for="as-source">Source Footage URL</label><input class="input" id="as-source" type="url" placeholder="https://..." /></div>
+        <div class="form-field full"><label for="as-brief">Curated Brief (No customer phone/email/payment info)</label><textarea class="textarea" id="as-brief"></textarea></div>
+        <div class="modal-footer form-field full" style="flex-direction:row;">
+          <button class="btn btn-ghost" type="button" data-close="modal-assign">Cancel</button>
+          <button class="btn btn-gold" type="submit">Save Assignment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script type="module">
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+    const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
+    const FN_URL = `${PROJECT_URL}/functions/v1/editor-admin-action`;
+    const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const fmtInr = (paise) => "₹" + Math.round(Number(paise || 0) / 100).toLocaleString("en-IN");
+    const toast = (msg) => {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.hidden = true; }, 3400);
+    };
+
+    const config = window.PRIYATAM_SUPABASE_CONFIG;
+    if (!config || config.url !== PROJECT_URL || typeof config.publishableKey !== "string" || !config.publishableKey.startsWith("sb_publishable_")) {
+      const err = document.getElementById("gate-error");
+      err.textContent = "Supabase configuration missing.";
+      err.hidden = false;
+      throw new Error("Missing config");
+    }
+
+    const supabase = createClient(PROJECT_URL, config.publishableKey, {
+      auth: { autoRefreshToken: true, detectSessionInUrl: false, persistSession: true },
+    });
+
+    let accessToken = "";
+    let state = { editors: [], projects: [], assignments: [] };
+
+    async function callAdmin(payload) {
+      const res = await fetch(FN_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "apikey": config.publishableKey,
+          "Authorization": `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `Request failed (${res.status})`);
+      return json;
+    }
+
+    async function fileToDataUrl(file) {
+      if (!file) return undefined;
+      if (file.size > 2 * 1024 * 1024) throw new Error("Profile photo must be under 2 MB.");
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function loadAll() {
+      const data = await callAdmin({ action: "list_editors" });
+      state = { editors: data.editors || [], projects: data.projects || [], assignments: data.assignments || [] };
+      render();
+    }
+
+    function render() {
+      document.getElementById("cnt-editors").textContent = state.editors.length;
+      document.getElementById("cnt-assign").textContent = state.assignments.length;
+
+      document.getElementById("editors-grid").innerHTML = state.editors.length
+        ? state.editors.map((ed) => `
+          <article class="editor-card">
+            <div class="editor-head">
+              <div style="width:48px;height:48px;border-radius:50%;overflow:hidden;border:2px solid var(--border-gold-strong);background:var(--bg-primary);display:flex;align-items:center;justify-content:center;font-weight:700;color:var(--gold);">
+                ${ed.avatar_url ? `<img src="${esc(ed.avatar_url)}" alt="${esc(ed.full_name)}" style="width:100%;height:100%;object-fit:cover;" />` : esc((ed.full_name || "ED").slice(0, 2).toUpperCase())}
+              </div>
+              <div style="flex:1;min-width:0;">
+                <h3 class="editor-name">${esc(ed.full_name)}</h3>
+                <p class="editor-spec">${esc(ed.specialization)}</p>
+              </div>
+              <span class="badge badge-${ed.account_status === "active" ? "available" : "inactive"}">${esc(ed.account_status)}</span>
+            </div>
+            <div class="editor-meta">
+              <div><div class="meta-k">Per Video</div><div class="meta-v">${fmtInr(ed.per_video_rate_paise)}</div></div>
+              <div><div class="meta-k">Project Rate</div><div class="meta-v">${fmtInr(ed.per_project_rate_paise)}</div></div>
+              <div><div class="meta-k">Availability</div><div class="meta-v">${esc(ed.availability_status)}</div></div>
+              <div><div class="meta-k">Assignments</div><div class="meta-v">${ed.assigned_count} (${ed.completed_count} done)</div></div>
+            </div>
+            <div class="editor-links">
+              <span>${esc(ed.email)}</span>
+              ${ed.must_change_password ? `<span style="color:var(--amber);">Pending first-login password change</span>` : `<span style="color:var(--green);">Password initialized</span>`}
+            </div>
+            <div class="editor-card-actions">
+              <button class="btn btn-sm" type="button" data-edit="${esc(ed.id)}">Edit</button>
+              <button class="btn btn-sm btn-ghost" type="button" data-reset="${esc(ed.id)}">Reset PW</button>
+              ${ed.account_status === "active"
+                ? `<button class="btn btn-sm btn-danger" type="button" data-status="${esc(ed.id)}|suspended">Suspend</button>`
+                : `<button class="btn btn-sm btn-success" type="button" data-status="${esc(ed.id)}|active">Activate</button>`}
+            </div>
+          </article>
+        `).join("")
+        : `<p class="panel-desc">No editor accounts provisioned yet. Click "+ Add Editor" to create one.</p>`;
+
+      document.getElementById("assignments-wrap").innerHTML = state.assignments.length
+        ? `<table class="demo-table"><thead><tr><th>Project</th><th>Editor</th><th>Status</th><th>Payout</th><th>Actions</th></tr></thead><tbody>
+          ${state.assignments.map((a) => {
+            const p = state.projects.find((x) => x.id === a.project_id) || { title: a.project_id };
+            const e = state.editors.find((x) => x.id === a.editor_id) || { full_name: a.editor_id };
+            return `<tr>
+              <td><strong>${esc(p.title)}</strong><div style="font-size:11.5px;color:var(--text-muted);">${esc(a.role_label)}</div></td>
+              <td>${esc(e.full_name)}</td>
+              <td><span class="badge badge-${esc(a.status)}">${esc(a.status.replace(/_/g, " "))}</span></td>
+              <td>${fmtInr(a.editor_payout_paise)} <button class="badge badge-${esc(a.payout_status)}" style="cursor:pointer;border:none;" type="button" data-pay="${esc(a.id)}|${a.payout_status === "paid" ? "pending" : "paid"}">${esc(a.payout_status)}</button></td>
+              <td><div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-sm btn-success" type="button" data-review="${esc(a.id)}|approved">Approve</button>
+                <button class="btn btn-sm btn-gold" type="button" data-review="${esc(a.id)}|completed">Complete</button>
+                <button class="btn btn-sm btn-danger" type="button" data-review="${esc(a.id)}|revision_requested">Revise</button>
+              </div></td>
+            </tr>`;
+          }).join("")}</tbody></table>`
+        : `<p class="panel-desc">No assignments created yet.</p>`;
+    }
+
+    document.getElementById("btn-add-editor").addEventListener("click", () => {
+      document.getElementById("modal-ed-title").textContent = "Add Editor Account";
+      document.getElementById("ed-id").value = "";
+      document.getElementById("ed-email").disabled = false;
+      document.getElementById("wrap-provision").hidden = false;
+      document.getElementById("wrap-status").hidden = false;
+      document.getElementById("form-editor").reset();
+      document.getElementById("modal-editor").hidden = false;
+    });
+
+    document.getElementById("btn-assign-project").addEventListener("click", () => {
+      document.getElementById("as-project").innerHTML = state.projects.map((p) => `<option value="${esc(p.id)}">${esc(p.title)}</option>`).join("");
+      document.getElementById("as-editor").innerHTML = state.editors.map((e) => `<option value="${esc(e.id)}">${esc(e.full_name)} (${esc(e.account_status)})</option>`).join("");
+      document.getElementById("modal-assign").hidden = false;
+    });
+
+    document.getElementById("form-editor").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const id = document.getElementById("ed-id").value;
+        const avatarFile = document.getElementById("ed-avatar").files[0];
+        const avatarDataUrl = await fileToDataUrl(avatarFile);
+        const payload = {
+          action: id ? "update_editor" : "create_editor",
+          ...(id ? { editor_id: id } : {
+            email: document.getElementById("ed-email").value.trim(),
+            account_status: document.getElementById("ed-status").value,
+            provision_mode: document.getElementById("ed-mode").value,
+          }),
+          full_name: document.getElementById("ed-name").value.trim(),
+          specialization: document.getElementById("ed-spec").value.trim(),
+          instagram_handle: document.getElementById("ed-insta").value.trim(),
+          per_video_rate_paise: Math.round(Number(document.getElementById("ed-video-rate").value || 0) * 100),
+          per_project_rate_paise: Math.round(Number(document.getElementById("ed-project-rate").value || 0) * 100),
+          availability_status: document.getElementById("ed-avail").value,
+          portfolio_url: document.getElementById("ed-portfolio").value.trim(),
+          bio: document.getElementById("ed-bio").value.trim(),
+          ...(avatarDataUrl ? { avatar_data_url: avatarDataUrl } : {}),
+        };
+        const res = await callAdmin(payload);
+        document.getElementById("modal-editor").hidden = true;
+        if (res.temporary_password_once) {
+          document.getElementById("tp-email").textContent = res.email;
+          document.getElementById("tp-value").value = res.temporary_password_once;
+          document.getElementById("modal-temp-pw").hidden = false;
+        } else {
+          toast(id ? "Editor profile updated." : "Editor invitation email sent.");
+        }
+        await loadAll();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    document.getElementById("form-assign").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await callAdmin({
+          action: "assign_project",
+          project_id: document.getElementById("as-project").value,
+          editor_id: document.getElementById("as-editor").value,
+          role_label: document.getElementById("as-role").value.trim(),
+          editor_payout_paise: Math.round(Number(document.getElementById("as-payout").value || 0) * 100),
+          due_date: document.getElementById("as-due").value || null,
+          source_url: document.getElementById("as-source").value.trim() || null,
+          brief_for_editor: document.getElementById("as-brief").value.trim(),
+        });
+        document.getElementById("modal-assign").hidden = true;
+        toast("Project assigned.");
+        await loadAll();
+      } catch (err) {
+        toast(err.message);
+      }
+    });
+
+    document.addEventListener("click", async (e) => {
+      const closeBtn = e.target.closest("[data-close]");
+      if (closeBtn) { document.getElementById(closeBtn.dataset.close).hidden = true; return; }
+      const editBtn = e.target.closest("[data-edit]");
+      if (editBtn) {
+        const ed = state.editors.find((x) => x.id === editBtn.dataset.edit);
+        if (!ed) return;
+        document.getElementById("modal-ed-title").textContent = "Edit Editor Profile";
+        document.getElementById("ed-id").value = ed.id;
+        document.getElementById("ed-name").value = ed.full_name || "";
+        document.getElementById("ed-email").value = ed.email || "";
+        document.getElementById("ed-email").disabled = true;
+        document.getElementById("wrap-provision").hidden = true;
+        document.getElementById("wrap-status").hidden = true;
+        document.getElementById("ed-spec").value = ed.specialization || "";
+        document.getElementById("ed-insta").value = ed.instagram_handle || "";
+        document.getElementById("ed-video-rate").value = Math.round((ed.per_video_rate_paise || 0) / 100);
+        document.getElementById("ed-project-rate").value = Math.round((ed.per_project_rate_paise || 0) / 100);
+        document.getElementById("ed-avail").value = ed.availability_status || "available";
+        document.getElementById("ed-portfolio").value = ed.portfolio_url || "";
+        document.getElementById("ed-bio").value = ed.bio || "";
+        document.getElementById("modal-editor").hidden = false;
+        return;
+      }
+      const stBtn = e.target.closest("[data-status]");
+      if (stBtn) {
+        const [editorId, accountStatus] = stBtn.dataset.status.split("|");
+        try {
+          await callAdmin({ action: "set_editor_status", editor_id: editorId, account_status: accountStatus });
+          toast(`Editor status updated to ${accountStatus}.`);
+          await loadAll();
+        } catch (err) { toast(err.message); }
+        return;
+      }
+      const rstBtn = e.target.closest("[data-reset]");
+      if (rstBtn) {
+        try {
+          await callAdmin({ action: "send_password_reset", editor_id: rstBtn.dataset.reset });
+          toast("Password reset link sent via Supabase Auth.");
+        } catch (err) { toast(err.message); }
+        return;
+      }
+      const revBtn = e.target.closest("[data-review]");
+      if (revBtn) {
+        const [assignmentId, decision] = revBtn.dataset.review.split("|");
+        const revisionNote = decision === "revision_requested" ? (prompt("Revision feedback for editor:") || "") : undefined;
+        try {
+          await callAdmin({ action: "review_assignment", assignment_id: assignmentId, decision, revision_note: revisionNote });
+          toast(`Assignment marked ${decision.replace(/_/g, " ")}.`);
+          await loadAll();
+        } catch (err) { toast(err.message); }
+        return;
+      }
+      const payBtn = e.target.closest("[data-pay]");
+      if (payBtn) {
+        const [assignmentId, payoutStatus] = payBtn.dataset.pay.split("|");
+        try {
+          await callAdmin({ action: "toggle_payout", assignment_id: assignmentId, payout_status: payoutStatus });
+          toast(`Payout marked ${payoutStatus}.`);
+          await loadAll();
+        } catch (err) { toast(err.message); }
+      }
+    });
+
+    document.getElementById("btn-copy-tp").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(document.getElementById("tp-value").value);
+      toast("Temporary password copied.");
+    });
+
+    document.querySelectorAll(".demo-nav-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".demo-nav-btn").forEach((x) => x.classList.toggle("active", x === b));
+        document.getElementById("panel-editors").hidden = b.dataset.tab !== "editors";
+        document.getElementById("panel-assignments").hidden = b.dataset.tab !== "assignments";
+      });
+    });
+
+    (async () => {
+      const { data: sess } = await supabase.auth.getSession();
+      if (!sess?.session?.user) {
+        window.location.replace("./login.html");
+        return;
+      }
+      accessToken = sess.session.access_token;
+      const { data: profile } = await supabase.from("profiles").select("role, account_status").eq("id", sess.session.user.id).maybeSingle();
+      if (!profile || profile.role !== "admin" || profile.account_status !== "active") {
+        const err = document.getElementById("gate-error");
+        err.textContent = "This page is restricted to verified administrators.";
+        err.hidden = false;
+        return;
+      }
+      document.getElementById("gate-screen").hidden = true;
+      document.getElementById("admin-shell").hidden = false;
+      await loadAll();
+    })();
+  </script>
+</body>
+</html>

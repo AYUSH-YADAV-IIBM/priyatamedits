@@ -15,4 +15,7 @@ verify_jwt = false
 [functions.coupon-action]
 verify_jwt = true
 
+[functions.editor-admin-action]
+verify_jwt = true
+
 
