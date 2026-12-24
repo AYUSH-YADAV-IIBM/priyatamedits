@@ -403,9 +403,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
         client_id: booking.client_id,
         created_by: auth.user.id,
         total_project_paise: totalProjectPaise,
+        original_total_project_paise: totalProjectPaise,
         payment_type: paymentType,
         advance_percentage: advancePct !== null && Number.isFinite(advancePct) ? Number(advancePct.toFixed(2)) : null,
         payable_amount_paise: payableAmountPaise,
+        original_payable_amount_paise: payableAmountPaise,
+        discount_paise: 0,
         remaining_balance_paise: remainingAfterThisPaise,
         currency: "INR",
         instructions,
@@ -762,6 +765,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .eq("id", paymentRow.id);
 
     const totals = await recalculateBookingPaymentTotals(adminClient, booking.id);
+    if (nextPayRowStatus === "refunded") {
+      await adminClient.rpc("release_coupon_redemption", {
+        p_gateway_order_id: gatewayOrderId,
+        p_next_status: "refunded",
+      });
+    }
 
     await sendIdempotentEmail({
       adminClient,

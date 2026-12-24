@@ -94,6 +94,115 @@ export function clampNotificationText(value: string, maxLen: number): string {
   return maxLen > 1 ? `${cleaned.slice(0, maxLen - 1).trimEnd()}…` : cleaned.slice(0, maxLen);
 }
 
+export function calculateCouponDiscountPaise(params: {
+  discountType: "percentage" | "fixed" | string;
+  discountPercent?: number | null;
+  discountAmountPaise?: number | null;
+  maxDiscountPaise?: number | null;
+  minOrderPaise?: number | null;
+  originalPayablePaise: number;
+}): { ok: true; discountPaise: number; finalPayablePaise: number } | { ok: false; error: string } {
+  const payable = Number(params.originalPayablePaise || 0);
+  if (!Number.isInteger(payable) || payable < 100) {
+    return { ok: false, error: "Invalid payable amount." };
+  }
+  const minOrder = Math.max(0, Number(params.minOrderPaise || 0));
+  if (payable < minOrder) {
+    return {
+      ok: false,
+      error: `Minimum payable amount of ${formatInrFromPaise(minOrder)} required for this coupon.`,
+    };
+  }
+  let rawDiscount = 0;
+  if (params.discountType === "percentage") {
+    const pct = Number(params.discountPercent || 0);
+    if (!Number.isFinite(pct) || pct <= 0 || pct > 100) {
+      return { ok: false, error: "Invalid coupon percentage." };
+    }
+    rawDiscount = Math.round((payable * pct) / 100);
+  } else if (params.discountType === "fixed") {
+    const amt = Number(params.discountAmountPaise || 0);
+    if (!Number.isFinite(amt) || amt < 100) {
+      return { ok: false, error: "Invalid fixed coupon amount." };
+    }
+    rawDiscount = Math.round(amt);
+  } else {
+    return { ok: false, error: "Unsupported coupon discount type." };
+  }
+
+  if (params.maxDiscountPaise !== null && params.maxDiscountPaise !== undefined) {
+    const maxCap = Number(params.maxDiscountPaise);
+    if (Number.isFinite(maxCap) && maxCap >= 100) {
+      rawDiscount = Math.min(rawDiscount, Math.round(maxCap));
+    }
+  }
+
+  // Cashfree requires >= 100 paise (INR 1.00) minimum gateway charge
+  const discountPaise = Math.max(0, Math.min(rawDiscount, payable - 100));
+  if (discountPaise <= 0) {
+    return { ok: false, error: "Coupon discount cannot reduce payable amount below INR 1.00." };
+  }
+
+  return {
+    ok: true,
+    discountPaise,
+    finalPayablePaise: payable - discountPaise,
+  };
+}
+
+export async function finalizeCapturedCouponAndPaymentRequest(params: {
+  adminClient: SupabaseClient;
+  paymentRow: Record<string, unknown>;
+  pr: Record<string, unknown> | null;
+}): Promise<{ effectiveTotalProjectPaise: number | null; discountPaise: number }> {
+  const { adminClient, paymentRow, pr } = params;
+  const gatewayOrderId = typeof paymentRow.gateway_order_id === "string" ? paymentRow.gateway_order_id : null;
+  if (gatewayOrderId && paymentRow.coupon_id) {
+    await adminClient.rpc("confirm_coupon_redemption", {
+      p_gateway_order_id: gatewayOrderId,
+      p_booking_payment_id: String(paymentRow.id),
+    });
+  }
+
+  const discountPaise = Math.max(0, Number(paymentRow.discount_paise || 0));
+  const amountPaidNow = Math.max(0, Number(paymentRow.amount_paise || 0));
+  const origPayable = Number(
+    pr?.original_payable_amount_paise ?? pr?.payable_amount_paise ?? paymentRow.original_amount_paise ?? amountPaidNow,
+  );
+  const origTotal = Number(
+    pr?.original_total_project_paise ?? pr?.total_project_paise ?? paymentRow.total_project_paise ?? 0,
+  );
+  const effectiveTotalProjectPaise = discountPaise > 0 && origTotal > 0
+    ? Math.max(amountPaidNow, origTotal - discountPaise)
+    : (pr?.total_project_paise ? Number(pr.total_project_paise) : (origTotal > 0 ? origTotal : null));
+
+  if (pr?.id) {
+    const nextRemaining = Math.max(0, Number(pr.remaining_balance_paise ?? 0));
+    const prUpdate: Record<string, unknown> = {
+      status: "paid",
+      client_decision: "accepted",
+    };
+    if (discountPaise > 0 && paymentRow.coupon_id) {
+      prUpdate.coupon_id = paymentRow.coupon_id;
+      prUpdate.coupon_code = paymentRow.coupon_code ?? null;
+      prUpdate.discount_paise = discountPaise;
+      prUpdate.original_payable_amount_paise = origPayable;
+      prUpdate.original_total_project_paise = origTotal > 0 ? origTotal : origPayable;
+      prUpdate.payable_amount_paise = amountPaidNow;
+      if (effectiveTotalProjectPaise && effectiveTotalProjectPaise >= amountPaidNow) {
+        prUpdate.total_project_paise = effectiveTotalProjectPaise;
+      }
+      prUpdate.remaining_balance_paise = nextRemaining;
+    }
+    await adminClient
+      .from("payment_requests")
+      .update(prUpdate)
+      .eq("id", String(pr.id));
+  }
+
+  return { effectiveTotalProjectPaise, discountPaise };
+}
+
 export function formatInrFromPaise(paise: number | null | undefined): string {
   const safePaise = Number.isFinite(Number(paise)) ? Math.max(0, Math.round(Number(paise))) : 0;
   const rupees = safePaise / 100;
@@ -475,6 +584,7 @@ export async function recalculateBookingPaymentTotals(
   const paymentRows = Array.isArray(payments) ? payments : [];
 
   let netPaidPaise = 0;
+  let couponDiscountPaise = 0;
   let hasCapturedOrPartial = false;
   let hasPartialRefund = false;
   let hasFullRefund = false;
@@ -484,11 +594,16 @@ export async function recalculateBookingPaymentTotals(
     const refunded = isRecord(row.raw_metadata) && Number.isFinite(Number(row.raw_metadata.refunded_paise))
       ? Math.max(0, Math.round(Number(row.raw_metadata.refunded_paise)))
       : 0;
+    const rowDiscount = Number.isFinite(Number(row.discount_paise))
+      ? Math.max(0, Math.round(Number(row.discount_paise)))
+      : 0;
     if (row.status === "captured") {
       netPaidPaise += Math.max(0, Number(row.amount_paise || 0) - refunded);
+      couponDiscountPaise += rowDiscount;
       hasCapturedOrPartial = true;
     } else if (row.status === "partially_refunded") {
       netPaidPaise += Math.max(0, Number(row.amount_paise || 0) - refunded);
+      couponDiscountPaise += rowDiscount;
       hasCapturedOrPartial = true;
       hasPartialRefund = true;
     } else if (row.status === "refunded") {
@@ -545,6 +660,7 @@ export async function recalculateBookingPaymentTotals(
     .update({
       total_quoted_paise: latestTotal > 0 ? latestTotal : null,
       amount_paid_paise: netPaidPaise,
+      coupon_discount_paise: couponDiscountPaise,
       payment_status: nextPaymentStatus,
       order_status: nextOrderStatus,
     })
@@ -764,6 +880,17 @@ export async function sendAutomaticPaymentReceipt(params: {
   const amountText = formatInrFromPaise(params.amountPaidNowPaise);
   const totalText = formatInrFromPaise(params.totalProjectPaise);
   const remainingText = formatInrFromPaise(params.remainingBalancePaise);
+  const couponCode = typeof params.paymentRow.coupon_code === "string" && params.paymentRow.coupon_code.trim()
+    ? params.paymentRow.coupon_code.trim()
+    : (typeof params.paymentRequest?.coupon_code === "string" ? params.paymentRequest.coupon_code.trim() : "");
+  const discountPaise = Math.max(
+    0,
+    Number(params.paymentRow.discount_paise ?? params.paymentRequest?.discount_paise ?? 0),
+  );
+  const originalAmountPaise = Number(
+    params.paymentRow.original_amount_paise ?? params.paymentRequest?.original_payable_amount_paise ?? 0,
+  );
+  const hasDiscount = discountPaise > 0 && Boolean(couponCode);
   const verifiedMethod = typeof params.paymentMethod === "string" && params.paymentMethod.trim()
     ? params.paymentMethod.trim().toUpperCase()
     : null;
@@ -775,6 +902,8 @@ export async function sendAutomaticPaymentReceipt(params: {
     `Project Name: ${projectTitle}`,
     `Booking ID: ${bookingCode}`,
     `Payment Status: Captured / Verified`,
+    hasDiscount && originalAmountPaise > 0 ? `Original Amount: ${formatInrFromPaise(originalAmountPaise)}` : "",
+    hasDiscount ? `Coupon Applied (${couponCode}): -${formatInrFromPaise(discountPaise)}` : "",
     `Amount Paid: ${amountText}`,
     `Total Project Amount: ${totalText}`,
     `Remaining Balance: ${remainingText}`,
@@ -791,6 +920,9 @@ export async function sendAutomaticPaymentReceipt(params: {
   const methodRowHtml = verifiedMethod
     ? `<tr><td style="padding:6px 0;color:#AAB4BC;">Payment Method</td><td style="padding:6px 0;color:#F4F0E8;text-align:right;">${escapeHtml(verifiedMethod)}</td></tr>`
     : "";
+  const couponRowsHtml = hasDiscount
+    ? `${originalAmountPaise > 0 ? `<tr><td style="padding:6px 0;color:#AAB4BC;">Original Amount</td><td style="padding:6px 0;color:#D0D5D8;text-align:right;">${escapeHtml(formatInrFromPaise(originalAmountPaise))}</td></tr>` : ""}<tr><td style="padding:6px 0;color:#AAB4BC;">Coupon Discount (${escapeHtml(couponCode)})</td><td style="padding:6px 0;color:#9CE0A9;font-weight:700;text-align:right;">-${escapeHtml(formatInrFromPaise(discountPaise))}</td></tr>`
+    : "";
 
   const html = `
   <div style="background:#101820;padding:28px 16px;font-family:Arial,sans-serif;color:#D0D5D8;">
@@ -805,6 +937,7 @@ export async function sendAutomaticPaymentReceipt(params: {
           <tr><td style="padding:6px 0;color:#AAB4BC;">Booking ID</td><td style="padding:6px 0;color:#F4F0E8;text-align:right;">${escapeHtml(bookingCode)}</td></tr>
           <tr><td style="padding:6px 0;color:#AAB4BC;">Transaction Reference</td><td style="padding:6px 0;color:#C6A66B;text-align:right;">${escapeHtml(requestCode)}</td></tr>
           <tr><td style="padding:6px 0;color:#AAB4BC;">Payment Status</td><td style="padding:6px 0;color:#9CE0A9;font-weight:700;text-align:right;">CAPTURED (PAID)</td></tr>
+          ${couponRowsHtml}
           <tr><td style="padding:8px 0;color:#C6A66B;font-weight:700;border-top:1px solid rgba(198,166,107,0.18);">Amount Paid</td><td style="padding:8px 0;color:#C6A66B;font-weight:700;font-size:16px;text-align:right;border-top:1px solid rgba(198,166,107,0.18);">${escapeHtml(amountText)}</td></tr>
           <tr><td style="padding:6px 0;color:#AAB4BC;">Total Project Amount</td><td style="padding:6px 0;color:#F4F0E8;text-align:right;">${escapeHtml(totalText)}</td></tr>
           <tr><td style="padding:6px 0;color:#AAB4BC;">Remaining Balance</td><td style="padding:6px 0;color:#F4F0E8;text-align:right;">${escapeHtml(remainingText)}</td></tr>

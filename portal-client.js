@@ -33,7 +33,8 @@ const state = {
   notifications: [],
   selectedProjectId: null,
   selectedBookingId: null,
-  highlightedPayRequestId: null
+  highlightedPayRequestId: null,
+  appliedCoupons: new Map()
 };
 
 function showError(message) {
@@ -192,6 +193,22 @@ function renderPayments() {
         const effectiveStatus = expired && !["paid", "cancelled", "rejected"].includes(pr.status) ? "expired" : pr.status;
         const canAct = !expired && ["sent", "accepted", "failed"].includes(pr.status) && pr.client_decision !== "rejected";
         const isHighlighted = state.highlightedPayRequestId === pr.id;
+        const appliedCoupon = canAct ? state.appliedCoupons.get(pr.id) || null : null;
+        const basePayablePaise = Number(pr.original_payable_amount_paise ?? pr.payable_amount_paise ?? 0);
+        const baseTotalPaise = Number(pr.original_total_project_paise ?? pr.total_project_paise ?? 0);
+        const activeDiscountPaise = appliedCoupon
+          ? Number(appliedCoupon.discount_paise || 0)
+          : Number(pr.discount_paise || 0);
+        const activeCouponCode = appliedCoupon
+          ? appliedCoupon.coupon_code
+          : (pr.coupon_code || null);
+        const displayTotalPaise = appliedCoupon
+          ? Number(appliedCoupon.final_total_project_paise || pr.total_project_paise)
+          : Number(pr.total_project_paise || 0);
+        const displayPayablePaise = appliedCoupon
+          ? Number(appliedCoupon.final_payable_paise || pr.payable_amount_paise)
+          : Number(pr.payable_amount_paise || 0);
+        const displayRemainingPaise = Number(pr.remaining_balance_paise || 0);
         return `
           <article class="stack-item payment-request-card${isHighlighted ? " is-highlighted" : ""}" id="pr-card-${escapeHTML(pr.id)}">
             <div class="stack-item-title">
@@ -209,15 +226,27 @@ function renderPayments() {
               <strong>Expires:</strong> ${escapeHTML(formatDateTime(pr.expires_at))}
             </p>
             <div class="payment-breakdown-grid">
-              <div><small>Total Quotation</small><strong>${escapeHTML(formatCurrencyInr(pr.total_project_paise))}</strong></div>
-              <div><small>Payable Now</small><strong class="gold-amount">${escapeHTML(formatCurrencyInr(pr.payable_amount_paise))}</strong></div>
-              <div><small>Remaining Balance After Pay</small><strong>${escapeHTML(formatCurrencyInr(pr.remaining_balance_paise))}</strong></div>
+              <div><small>Total Quotation</small><strong>${escapeHTML(formatCurrencyInr(displayTotalPaise))}</strong>${activeDiscountPaise > 0 && baseTotalPaise > displayTotalPaise ? `<small class="table-subtext"><s>${escapeHTML(formatCurrencyInr(baseTotalPaise))}</s></small>` : ""}</div>
+              <div><small>Payable Now</small><strong class="gold-amount">${escapeHTML(formatCurrencyInr(displayPayablePaise))}</strong>${activeDiscountPaise > 0 && basePayablePaise > displayPayablePaise ? `<small class="discount-text">Coupon ${escapeHTML(activeCouponCode || "")}: -${escapeHTML(formatCurrencyInr(activeDiscountPaise))}</small>` : ""}</div>
+              <div><small>Remaining Balance After Pay</small><strong>${escapeHTML(formatCurrencyInr(displayRemainingPaise))}</strong></div>
             </div>
             ${pr.instructions ? `<p class="quotation-instructions"><strong>Studio Note:</strong> ${escapeHTML(pr.instructions)}</p>` : ""}
             ${canAct ? `
+              <div class="pr-coupon-box">
+                <label for="pr-coupon-input-${escapeHTML(pr.id)}">Have a coupon code?</label>
+                <div class="coupon-apply-row">
+                  <input id="pr-coupon-input-${escapeHTML(pr.id)}" type="text" maxlength="40" value="${escapeHTML(activeCouponCode || "")}" placeholder="Enter coupon code (e.g. SAVE10)" ${appliedCoupon ? "readonly" : ""}>
+                  ${appliedCoupon
+                    ? `<button class="button button-quiet pr-remove-coupon-btn" type="button" data-pr-id="${escapeHTML(pr.id)}">Remove</button>`
+                    : `<button class="button button-quiet pr-apply-coupon-btn" type="button" data-pr-id="${escapeHTML(pr.id)}">Apply Coupon</button>`}
+                </div>
+                ${appliedCoupon
+                  ? `<div class="coupon-applied-pill">✓ ${escapeHTML(appliedCoupon.coupon_code)} applied — You save ${escapeHTML(formatCurrencyInr(appliedCoupon.discount_paise))}</div>`
+                  : ""}
+              </div>
               <div class="dialog-actions" style="margin-top:10px;">
                 ${pr.client_decision === "pending" ? `<button class="button button-quiet pr-decision-btn" type="button" data-pr-id="${escapeHTML(pr.id)}" data-decision="accepted">Accept Quotation</button>` : ""}
-                <button class="button button-primary pr-pay-btn" type="button" data-pr-id="${escapeHTML(pr.id)}">Pay Now (${escapeHTML(formatCurrencyInr(pr.payable_amount_paise))}) →</button>
+                <button class="button button-primary pr-pay-btn" type="button" data-pr-id="${escapeHTML(pr.id)}">Pay Now (${escapeHTML(formatCurrencyInr(displayPayablePaise))}) →</button>
                 ${pr.client_decision === "pending" ? `<button class="button button-danger pr-decision-btn" type="button" data-pr-id="${escapeHTML(pr.id)}" data-decision="rejected">Reject</button>` : ""}
               </div>
             ` : ""}
@@ -250,7 +279,7 @@ function renderPayments() {
             <strong>${escapeHTML(pr?.request_code || booking?.booking_code || "—")}</strong>
             <small class="table-subtext">${escapeHTML(getPaymentTypeLabel(pr))}</small>
           </td>
-          <td><strong>${escapeHTML(formatCurrencyInr(pay.amount_paise))}</strong></td>
+          <td><strong>${escapeHTML(formatCurrencyInr(pay.amount_paise))}</strong>${pay.discount_paise > 0 && pay.coupon_code ? `<small class="discount-text">Coupon ${escapeHTML(pay.coupon_code)} (-${escapeHTML(formatCurrencyInr(pay.discount_paise))})</small>` : ""}</td>
           <td>
             <span>${escapeHTML(formatCurrencyInr(totalQuoted))}</span>
             <small class="table-subtext">Bal: ${escapeHTML(remBalance !== null && remBalance !== undefined ? formatCurrencyInr(remBalance) : "—")}</small>
@@ -315,6 +344,8 @@ function downloadPaymentReceipt(paymentId) {
       <tr><td>Booking ID</td><td>${escapeHTML(bookingCode)}</td></tr>
       <tr><td>Transaction Reference</td><td>${escapeHTML(reqRef)}</td></tr>
       <tr><td>Payment Status</td><td>${escapeHTML(humanize(pay.status).toUpperCase())}</td></tr>
+      ${pay.discount_paise > 0 && pay.original_amount_paise ? `<tr><td>Original Payable</td><td>${escapeHTML(formatCurrencyInr(pay.original_amount_paise))}</td></tr>` : ""}
+      ${pay.discount_paise > 0 && pay.coupon_code ? `<tr><td>Coupon Discount (${escapeHTML(pay.coupon_code)})</td><td style="color:#9CE0A9;">-${escapeHTML(formatCurrencyInr(pay.discount_paise))}</td></tr>` : ""}
       <tr><td>Amount Paid</td><td class="total">${escapeHTML(formatCurrencyInr(pay.amount_paise))}</td></tr>
       <tr><td>Total Project Quotation</td><td>${escapeHTML(formatCurrencyInr(pay.total_project_paise ?? booking?.total_quoted_paise))}</td></tr>
       <tr><td>Remaining Balance</td><td>${escapeHTML(formatCurrencyInr(pay.remaining_balance_after_paise ?? 0))}</td></tr>
@@ -389,14 +420,53 @@ async function callPaymentEdgeFunction(fnName, payload) {
   return body;
 }
 
+async function applyCouponToRequest(requestId) {
+  const feedback = document.getElementById("client-payments-feedback");
+  const input = document.getElementById(`pr-coupon-input-${requestId}`);
+  const code = String(input?.value || "").trim().toUpperCase();
+  if (!code) {
+    setFeedback(feedback, "Enter a coupon code to apply.", "error");
+    return;
+  }
+  try {
+    setFeedback(feedback, `Validating coupon ${code}…`);
+    const res = await callPaymentEdgeFunction("coupon-action", {
+      action: "validate_coupon",
+      payment_request_id: requestId,
+      coupon_code: code
+    });
+    state.appliedCoupons.set(requestId, res);
+    setFeedback(
+      feedback,
+      `${res.coupon_code} applied! Discount of ${formatCurrencyInr(res.discount_paise)} applied — new payable amount is ${formatCurrencyInr(res.final_payable_paise)}.`,
+      "success"
+    );
+    renderPayments();
+  } catch (err) {
+    state.appliedCoupons.delete(requestId);
+    setFeedback(feedback, err?.message || "Could not apply coupon code.", "error");
+  }
+}
+
+function removeCouponFromRequest(requestId) {
+  const feedback = document.getElementById("client-payments-feedback");
+  state.appliedCoupons.delete(requestId);
+  setFeedback(feedback, "Coupon removed. Showing original quotation amount.");
+  renderPayments();
+}
+
 async function launchCashfreeCheckout(requestId) {
   const feedback = document.getElementById("client-payments-feedback");
   const pr = state.paymentRequests.find((r) => r.id === requestId);
   if (!pr) return;
 
+  const applied = state.appliedCoupons.get(requestId);
   try {
     setFeedback(feedback, `Initializing secure Cashfree checkout for ${pr.request_code}…`);
-    const orderData = await callPaymentEdgeFunction("create-payment-order", { payment_request_id: requestId });
+    const orderData = await callPaymentEdgeFunction("create-payment-order", {
+      payment_request_id: requestId,
+      ...(applied?.coupon_code ? { coupon_code: applied.coupon_code } : {})
+    });
     if (typeof window.Cashfree !== "function") {
       throw new Error("Cashfree Checkout SDK failed to load. Please refresh and try again.");
     }
@@ -1337,6 +1407,16 @@ function bindNavigation() {
     const decisionBtn = event.target.closest(".pr-decision-btn");
     if (decisionBtn) {
       void handlePaymentDecision(decisionBtn.dataset.prId, decisionBtn.dataset.decision);
+      return;
+    }
+    const applyCouponBtn = event.target.closest(".pr-apply-coupon-btn");
+    if (applyCouponBtn) {
+      void applyCouponToRequest(applyCouponBtn.dataset.prId);
+      return;
+    }
+    const removeCouponBtn = event.target.closest(".pr-remove-coupon-btn");
+    if (removeCouponBtn) {
+      removeCouponFromRequest(removeCouponBtn.dataset.prId);
       return;
     }
     const prPayBtn = event.target.closest(".pr-pay-btn");

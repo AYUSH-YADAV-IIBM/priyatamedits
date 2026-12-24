@@ -1,6 +1,7 @@
 import {
   callCashfreeApi,
   createAdminClient,
+  finalizeCapturedCouponAndPaymentRequest,
   getCashfreeConfig,
   handleCorsPreflightOrReject,
   inrAmountToPaise,
@@ -211,6 +212,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .update({ status: "failed" })
         .eq("id", pr.id)
         .neq("status", "paid"),
+      adminClient.rpc("release_coupon_redemption", {
+        p_gateway_order_id: orderId,
+        p_next_status: "released",
+      }),
     ]);
     await recalculateBookingPaymentTotals(adminClient, pr.booking.id, pr.total_project_paise);
     return jsonResponse({
@@ -230,11 +235,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
       error: "Payment is not verified as successful yet.",
     }, 409, origin);
   }
-
-  await adminClient
-    .from("payment_requests")
-    .update({ status: "paid", client_decision: "accepted" })
-    .eq("id", pr.id);
 
   const existingMeta = isRecord(paymentRow.raw_metadata) ? paymentRow.raw_metadata : {};
 
@@ -257,7 +257,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     })
     .eq("id", paymentRow.id);
 
-  const totals = await recalculateBookingPaymentTotals(adminClient, pr.booking.id, pr.total_project_paise, pr.id);
+  const { effectiveTotalProjectPaise } = await finalizeCapturedCouponAndPaymentRequest({
+    adminClient,
+    paymentRow,
+    pr,
+  });
+
+  const totals = await recalculateBookingPaymentTotals(adminClient, pr.booking.id, effectiveTotalProjectPaise, pr.id);
 
   await adminClient
     .from("booking_payments")
@@ -299,6 +305,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     payment_id: cfPaymentId,
     order_id: orderId,
     amount_paise: paymentRow.amount_paise,
+    original_amount_paise: paymentRow.original_amount_paise ?? paymentRow.amount_paise,
+    discount_paise: paymentRow.discount_paise ?? 0,
+    coupon_code: paymentRow.coupon_code ?? null,
     total_project_paise: totals.totalQuotedPaise,
     remaining_balance_paise: totals.remainingPaise,
     method: cfMethod,

@@ -1904,3 +1904,105 @@ select {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Communication Center & Coupon System */
+.comm-preset-bar,
+.comm-channel-row,
+.coupon-apply-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.comm-preset-bar {
+  margin: 4px 0 14px;
+}
+
+.comm-checklist-panel {
+  border: 1px solid var(--portal-border);
+  border-radius: 12px;
+  background: var(--portal-surface);
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.comm-checklist-scroll {
+  max-height: 210px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+}
+
+.comm-check-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(198, 166, 107, 0.14);
+  background: rgba(16, 24, 32, 0.45);
+  cursor: pointer;
+}
+
+.comm-check-option input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #c6a66b;
+  flex-shrink: 0;
+}
+
+.comm-check-option span {
+  display: grid;
+  min-width: 0;
+}
+
+.comm-check-option small {
+  color: var(--portal-muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pr-coupon-box {
+  margin: 12px 0 4px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px dashed rgba(198, 166, 107, 0.35);
+  background: rgba(16, 24, 32, 0.42);
+  display: grid;
+  gap: 8px;
+}
+
+.pr-coupon-box label {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--portal-accent);
+}
+
+.coupon-apply-row input[type="text"] {
+  flex: 1 1 180px;
+  min-width: 0;
+  text-transform: uppercase;
+}
+
+.coupon-applied-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(156, 224, 169, 0.14);
+  color: #9ce0a9;
+  border: 1px solid rgba(156, 224, 169, 0.32);
+}
+
+.discount-text {
+  color: #9ce0a9 !important;
+}
+

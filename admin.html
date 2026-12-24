@@ -46,6 +46,7 @@
         <button class="nav-item" type="button" data-admin-view="bookings"><span aria-hidden="true">❖</span> Project Requests &amp; Orders <span class="nav-count" id="admin-bookings-count" hidden>0</span></button>
         <button class="nav-item" type="button" data-admin-view="payment-requests"><span aria-hidden="true">₹</span> Create Payment Request <span class="nav-count" id="admin-pr-count" hidden>0</span></button>
         <button class="nav-item" type="button" data-admin-view="payment-history"><span aria-hidden="true">▤</span> Payment History</button>
+        <button class="nav-item" type="button" data-admin-view="coupons"><span aria-hidden="true">🎟</span> Coupons &amp; Offers</button>
         <button class="nav-item" type="button" data-admin-view="clients"><span aria-hidden="true">♙</span> Users &amp; Clients</button>
         <button class="nav-item" type="button" data-admin-view="projects"><span aria-hidden="true">▣</span> Projects</button>
         <button class="nav-item" type="button" data-admin-view="requests"><span aria-hidden="true">＋</span> Service requests</button>
@@ -53,7 +54,7 @@
         <button class="nav-item" type="button" data-admin-view="portfolio"><span aria-hidden="true">▧</span> Portfolio</button>
         <button class="nav-item" type="button" data-admin-view="feedback"><span aria-hidden="true">★</span> Client Feedback <span class="nav-count" id="admin-feedback-count" hidden>0</span></button>
         <button class="nav-item" type="button" data-admin-view="notifications"><span aria-hidden="true">◉</span> Notifications <span class="nav-count" id="admin-unread-count" hidden>0</span></button>
-        <button class="nav-item" type="button" data-admin-view="broadcasts"><span aria-hidden="true">✦</span> Broadcast notifications</button>
+        <button class="nav-item" type="button" data-admin-view="broadcasts"><span aria-hidden="true">✦</span> Communication Center</button>
         <button class="nav-item" type="button" data-admin-view="settings"><span aria-hidden="true">⚙</span> Account settings</button>
       </nav>
       <div class="sidebar-bottom">
@@ -273,6 +274,125 @@
           </div>
         </section>
 
+        <section class="portal-view" id="admin-view-coupons" aria-labelledby="coupons-title" hidden>
+          <div class="section-heading">
+            <div><p class="eyebrow">DISCOUNTS &amp; PROMOTIONS</p><h2 id="coupons-title">Coupons &amp; Offers</h2></div>
+            <button class="button button-quiet" id="coupons-refresh-btn" type="button">Refresh Coupons</button>
+          </div>
+          <p class="section-note">Create public coupons or private coupons restricted to specific clients or email addresses. Discounts are validated strictly on the server before Cashfree order creation.</p>
+
+          <div class="split-layout">
+            <form class="content-panel portal-form" id="coupon-form">
+              <div class="panel-heading">
+                <div><p class="eyebrow">COUPON BUILDER</p><h3 id="coupon-form-heading">Create Coupon</h3></div>
+                <button class="text-button" id="coupon-reset-btn" type="button">New Coupon</button>
+              </div>
+              <input id="coupon-id" name="id" type="hidden">
+
+              <div class="form-row">
+                <div>
+                  <label for="coupon-code">Coupon Code <span>*</span></label>
+                  <input id="coupon-code" name="code" type="text" maxlength="40" required placeholder="e.g. DIWALI20">
+                </div>
+                <div>
+                  <label for="coupon-visibility">Visibility <span>*</span></label>
+                  <select id="coupon-visibility" name="visibility" required>
+                    <option value="public">Public (Any signed-in client)</option>
+                    <option value="private">Private (Selected clients / emails)</option>
+                  </select>
+                </div>
+              </div>
+
+              <label for="coupon-title">Offer Title <span>*</span></label>
+              <input id="coupon-title" name="title" type="text" maxlength="120" required placeholder="e.g. Festive Edit Discount 20% Off">
+
+              <label for="coupon-description">Notes / Terms</label>
+              <textarea id="coupon-description" name="description" rows="2" maxlength="500" placeholder="Optional details for internal tracking…"></textarea>
+
+              <div id="coupon-private-panel" class="comm-checklist-panel" hidden>
+                <label for="coupon-client-search">Assign Selected Clients (Private Coupon)</label>
+                <input id="coupon-client-search" type="search" placeholder="Filter registered clients…">
+                <div class="comm-checklist-scroll" id="coupon-client-checklist"></div>
+                <label for="coupon-target-emails">Or Target Specific Email Addresses (comma / newline separated)</label>
+                <textarea id="coupon-target-emails" rows="2" placeholder="client1@example.com, client2@example.com"></textarea>
+              </div>
+
+              <div class="form-row">
+                <div>
+                  <label for="coupon-discount-type">Discount Type <span>*</span></label>
+                  <select id="coupon-discount-type" name="discount_type" required>
+                    <option value="percentage">Percentage (%)</option>
+                    <option value="fixed">Fixed Amount (INR)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="coupon-discount-value" id="coupon-discount-value-label">Percentage Off (%) <span>*</span></label>
+                  <input id="coupon-discount-value" name="discount_value" type="number" min="1" step="0.01" required placeholder="e.g. 20">
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div>
+                  <label for="coupon-min-order-inr">Minimum Payable Amount (INR)</label>
+                  <input id="coupon-min-order-inr" name="min_order_inr" type="number" min="0" step="1" value="0" placeholder="0">
+                </div>
+                <div>
+                  <label for="coupon-max-discount-inr">Max Discount Cap (INR, optional)</label>
+                  <input id="coupon-max-discount-inr" name="max_discount_inr" type="number" min="1" step="1" placeholder="No cap">
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div>
+                  <label for="coupon-starts-at">Start Date &amp; Time (optional)</label>
+                  <input id="coupon-starts-at" name="starts_at" type="datetime-local">
+                </div>
+                <div>
+                  <label for="coupon-expires-at">Expiry Date &amp; Time (optional)</label>
+                  <input id="coupon-expires-at" name="expires_at" type="datetime-local">
+                </div>
+              </div>
+
+              <div class="form-row">
+                <div>
+                  <label for="coupon-max-total">Total Usage Limit (optional)</label>
+                  <input id="coupon-max-total" name="max_total_uses" type="number" min="1" step="1" placeholder="Unlimited">
+                </div>
+                <div>
+                  <label for="coupon-max-per-customer">Per-Customer Limit <span>*</span></label>
+                  <input id="coupon-max-per-customer" name="max_uses_per_customer" type="number" min="1" step="1" value="1" required>
+                </div>
+              </div>
+
+              <label class="checkbox-inline"><input id="coupon-is-active" name="is_active" type="checkbox" checked> Coupon is active immediately</label>
+
+              <div class="dialog-actions">
+                <button class="button button-primary" id="coupon-save-btn" type="submit">Save Coupon →</button>
+              </div>
+              <div class="form-feedback" id="coupon-form-feedback" role="status" aria-live="polite"></div>
+            </form>
+
+            <div class="content-panel">
+              <div class="panel-heading"><div><p class="eyebrow">ACTIVE &amp; SCHEDULED</p><h3>All Coupons</h3></div></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Code &amp; Offer</th>
+                      <th>Discount</th>
+                      <th>Visibility &amp; Limits</th>
+                      <th>Validity</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="coupons-table"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <section class="portal-view" id="admin-view-clients" aria-labelledby="clients-title" hidden>
           <div class="section-heading">
             <div><p class="eyebrow">USER MANAGEMENT &amp; ACCESS CONTROL</p><h2 id="clients-title">Users &amp; Client Directory</h2></div>
@@ -400,33 +520,149 @@
         </section>
 
         <section class="portal-view" id="admin-view-broadcasts" aria-labelledby="broadcasts-title" hidden>
-          <div class="section-heading"><div><p class="eyebrow">CLIENT COMMUNICATION</p><h2 id="broadcasts-title">Broadcast notifications</h2></div></div>
-          <div class="content-panel">
-            <div class="panel-heading"><div><p class="eyebrow">NOTIFY WITH CARE</p><h3>Compose an update</h3></div></div>
-            <p class="section-note">The in-portal notification is saved for each selected customer. Email is sent only to customers with a verified email address.</p>
-            <form class="portal-form" id="broadcast-form">
-              <label for="broadcast-audience">Recipients</label>
-              <select id="broadcast-audience" name="audience_type" required>
-                <option value="all_customers">All registered customers</option>
-                <option value="customer">One selected customer</option>
-                <option value="project">A project's client</option>
-              </select>
-              <div id="broadcast-customer-wrap" hidden>
-                <label for="broadcast-customer">Customer</label>
-                <select id="broadcast-customer" name="customer_id" disabled></select>
+          <div class="section-heading">
+            <div><p class="eyebrow">CLIENT &amp; STUDIO COMMUNICATION</p><h2 id="broadcasts-title">Communication Center</h2></div>
+            <button class="button button-quiet" id="comm-history-refresh-btn" type="button">Refresh History</button>
+          </div>
+          <p class="section-note">Send festival wishes, announcements, promotional offers, or project updates via Resend Email and/or in-portal notifications to registered clients, selected customers, saved external contacts, or manual email addresses.</p>
+
+          <div class="split-layout">
+            <div class="content-panel">
+              <div class="panel-heading"><div><p class="eyebrow">COMPOSE MESSAGE</p><h3>Campaign &amp; Notification Composer</h3></div></div>
+
+              <div class="comm-preset-bar" aria-label="Quick message templates">
+                <button class="button button-quiet comm-preset-btn" type="button" data-comm-preset="festival_wishes">Festival Wishes</button>
+                <button class="button button-quiet comm-preset-btn" type="button" data-comm-preset="announcement">Announcement</button>
+                <button class="button button-quiet comm-preset-btn" type="button" data-comm-preset="promotional_offer">Promo Offer</button>
               </div>
-              <div id="broadcast-project-wrap" hidden>
-                <label for="broadcast-project">Project</label>
-                <select id="broadcast-project" name="project_id" disabled></select>
+
+              <form class="portal-form" id="broadcast-form">
+                <div class="form-row">
+                  <div>
+                    <label for="broadcast-category">Category <span>*</span></label>
+                    <select id="broadcast-category" name="category" required>
+                      <option value="general">General Studio Update</option>
+                      <option value="festival_wishes">Festival Wishes</option>
+                      <option value="announcement">Announcement</option>
+                      <option value="promotional_offer">Promotional Offer</option>
+                      <option value="project_update">Project Update</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label for="broadcast-audience">Recipients <span>*</span></label>
+                    <select id="broadcast-audience" name="audience_type" required>
+                      <option value="all_customers">All active registered clients</option>
+                      <option value="selected_customers">Selected registered clients</option>
+                      <option value="external_emails">Saved contacts / external emails</option>
+                      <option value="mixed">Selected clients + external emails</option>
+                      <option value="customer">One customer</option>
+                      <option value="project">A project's client</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div id="broadcast-customer-wrap" hidden>
+                  <label for="broadcast-customer">Customer</label>
+                  <select id="broadcast-customer" name="customer_id" disabled></select>
+                </div>
+                <div id="broadcast-project-wrap" hidden>
+                  <label for="broadcast-project">Project</label>
+                  <select id="broadcast-project" name="project_id" disabled></select>
+                </div>
+
+                <div id="broadcast-selected-clients-wrap" class="comm-checklist-panel" hidden>
+                  <label for="broadcast-client-search">Select Registered Clients</label>
+                  <input id="broadcast-client-search" type="search" placeholder="Search registered clients…">
+                  <div class="comm-checklist-scroll" id="broadcast-client-checklist"></div>
+                </div>
+
+                <div id="broadcast-external-wrap" class="comm-checklist-panel" hidden>
+                  <label>Saved External Contacts</label>
+                  <div class="comm-checklist-scroll" id="broadcast-external-checklist"></div>
+                  <label for="broadcast-manual-emails">Manual External Email Addresses (comma / newline separated; supports <code>Name &lt;email&gt;</code> or <code>email</code>)</label>
+                  <textarea id="broadcast-manual-emails" name="manual_emails" rows="3" placeholder="alex@brandstudio.com, Priya Sharma <priya@agency.in>"></textarea>
+                </div>
+
+                <div class="comm-channel-row">
+                  <label class="checkbox-inline"><input id="broadcast-send-email" name="send_email" type="checkbox" checked> Send Email via Resend</label>
+                  <label class="checkbox-inline"><input id="broadcast-send-notification" name="send_notification" type="checkbox" checked> Send Dashboard Notification (registered clients)</label>
+                </div>
+
+                <label for="broadcast-title">Subject / Title <span>*</span></label>
+                <input id="broadcast-title" name="title" type="text" maxlength="160" required>
+                <label for="broadcast-message">Message Body <span>*</span></label>
+                <textarea id="broadcast-message" name="message" rows="6" maxlength="4000" required></textarea>
+                <p class="form-note">Recipient count is verified on the server before sending. Same confirmation key prevents duplicate sends.</p>
+                <div class="dialog-actions"><button class="button button-primary" id="broadcast-review-button" type="submit">Review recipients</button><button class="button button-quiet" id="broadcast-resume-button" type="button" hidden>Review pending send</button></div>
+                <div class="form-feedback" id="broadcast-feedback" role="status" aria-live="polite"></div>
+              </form>
+            </div>
+
+            <div class="content-panel">
+              <div class="panel-heading"><div><p class="eyebrow">EXTERNAL ADDRESS BOOK</p><h3>Saved External Contacts</h3></div></div>
+              <form class="portal-form" id="external-contact-form">
+                <input id="ext-contact-id" type="hidden">
+                <div class="form-row">
+                  <div>
+                    <label for="ext-contact-name">Contact Name</label>
+                    <input id="ext-contact-name" type="text" maxlength="120" placeholder="Client / Lead Name">
+                  </div>
+                  <div>
+                    <label for="ext-contact-email">Email Address <span>*</span></label>
+                    <input id="ext-contact-email" type="email" maxlength="254" required placeholder="name@company.com">
+                  </div>
+                </div>
+                <div class="form-row">
+                  <div>
+                    <label for="ext-contact-company">Company / Label</label>
+                    <input id="ext-contact-company" type="text" maxlength="120" placeholder="Brand or category">
+                  </div>
+                  <div>
+                    <label for="ext-contact-notes">Notes</label>
+                    <input id="ext-contact-notes" type="text" maxlength="500" placeholder="Optional notes">
+                  </div>
+                </div>
+                <div class="dialog-actions">
+                  <button class="button button-quiet" id="ext-contact-reset-btn" type="button">Clear</button>
+                  <button class="button button-primary" type="submit">Save Contact →</button>
+                </div>
+                <div class="form-feedback" id="ext-contact-feedback" role="status" aria-live="polite"></div>
+              </form>
+
+              <div class="table-wrap" style="margin-top:16px;">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Contact</th>
+                      <th>Company</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody id="external-contacts-table"></tbody>
+                </table>
               </div>
-              <label for="broadcast-title">Title</label>
-              <input id="broadcast-title" name="title" type="text" maxlength="160" required>
-              <label for="broadcast-message">Message</label>
-              <textarea id="broadcast-message" name="message" rows="5" maxlength="1000" required></textarea>
-              <p class="form-note">A recipient count is checked again on the server when you confirm. Reusing the same confirmation cannot create duplicate notification rows.</p>
-              <div class="dialog-actions"><button class="button button-primary" id="broadcast-review-button" type="submit">Review recipients</button><button class="button button-quiet" id="broadcast-resume-button" type="button" hidden>Review pending broadcast</button></div>
-              <div class="form-feedback" id="broadcast-feedback" role="status" aria-live="polite"></div>
-            </form>
+            </div>
+          </div>
+
+          <div class="content-panel" style="margin-top:20px;">
+            <div class="panel-heading"><div><p class="eyebrow">DELIVERY LOG</p><h3>Communication History &amp; Delivery Status</h3></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Sent Date</th>
+                    <th>Category</th>
+                    <th>Subject / Title</th>
+                    <th>Recipients</th>
+                    <th>Email Delivery</th>
+                    <th>Status</th>
+                    <th>Details</th>
+                  </tr>
+                </thead>
+                <tbody id="comm-history-table"></tbody>
+              </table>
+            </div>
           </div>
         </section>
 
@@ -729,6 +965,13 @@
       <button class="button button-quiet" type="button" data-close-dialog>Edit Details</button>
       <button class="button button-primary" id="pr-preview-confirm-send" type="button">Confirm &amp; Send Request →</button>
     </div>
+  </dialog>
+
+  <dialog class="portal-dialog portal-dialog-wide" id="comm-history-dialog" aria-labelledby="comm-history-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close delivery log">×</button>
+    <p class="eyebrow">CAMPAIGN DELIVERY LOG</p>
+    <h2 id="comm-history-dialog-title">Recipient Delivery Status</h2>
+    <div id="comm-history-dialog-body"></div>
   </dialog>
 
   <script src="supabase-config.js"></script>

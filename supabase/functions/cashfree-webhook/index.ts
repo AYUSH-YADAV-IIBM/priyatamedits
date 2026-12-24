@@ -2,6 +2,7 @@ import {
   PORTAL_URL,
   constantTimeEqual,
   createAdminClient,
+  finalizeCapturedCouponAndPaymentRequest,
   formatInrFromPaise,
   getCashfreeConfig,
   hmacSha256Base64,
@@ -144,13 +145,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     const method = payment ? extractMethod(payment) : null;
-    if (pr) {
-      await adminClient
-        .from("payment_requests")
-        .update({ status: "paid", client_decision: "accepted" })
-        .eq("id", pr.id);
-    }
-
     const existingMeta = isRecord(paymentRow.raw_metadata) ? paymentRow.raw_metadata : {};
     await adminClient
       .from("booking_payments")
@@ -171,10 +165,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       })
       .eq("id", paymentRow.id);
 
+    const { effectiveTotalProjectPaise } = await finalizeCapturedCouponAndPaymentRequest({
+      adminClient,
+      paymentRow,
+      pr,
+    });
+
     const totals = await recalculateBookingPaymentTotals(
       adminClient,
       booking.id,
-      pr?.total_project_paise ?? null,
+      effectiveTotalProjectPaise,
       pr?.id ?? null,
     );
 
@@ -221,17 +221,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
           : (eventType === "PAYMENT_USER_DROPPED_WEBHOOK" ? "Checkout dropped by customer" : "Payment failed")
     ).slice(0, 350);
 
-    await adminClient
-      .from("booking_payments")
-      .update({
-        ...(cfPaymentId ? { gateway_payment_id: cfPaymentId } : {}),
-        method: payment ? extractMethod(payment) : paymentRow.method,
-        status: "failed",
-        failure_reason: reason,
-        verified_via: "webhook",
-      })
-      .eq("id", paymentRow.id)
-      .neq("status", "captured");
+    await Promise.all([
+      adminClient
+        .from("booking_payments")
+        .update({
+          ...(cfPaymentId ? { gateway_payment_id: cfPaymentId } : {}),
+          method: payment ? extractMethod(payment) : paymentRow.method,
+          status: "failed",
+          failure_reason: reason,
+          verified_via: "webhook",
+        })
+        .eq("id", paymentRow.id)
+        .neq("status", "captured"),
+      adminClient.rpc("release_coupon_redemption", {
+        p_gateway_order_id: orderId,
+        p_next_status: "released",
+      }),
+    ]);
 
     if (pr && pr.status !== "paid") {
       await adminClient
@@ -291,6 +297,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       .eq("id", paymentRow.id);
 
     const totals = await recalculateBookingPaymentTotals(adminClient, booking.id);
+    if (nextStatus === "refunded") {
+      await adminClient.rpc("release_coupon_redemption", {
+        p_gateway_order_id: orderId,
+        p_next_status: "refunded",
+      });
+    }
     const refundKeyId = refundCfId || merchantRefundId || orderId;
     await sendIdempotentEmail({
       adminClient,

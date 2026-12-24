@@ -42,6 +42,15 @@ const state = {
   feedback: [],
   feedbackSchemaPending: false,
   notifications: [],
+  externalContacts: [],
+  externalContactsSchemaPending: false,
+  communicationHistory: [],
+  coupons: [],
+  couponRedemptions: [],
+  couponsSchemaPending: false,
+  commSelectedClientIds: new Set(),
+  commSelectedExternalIds: new Set(),
+  couponSelectedClientIds: new Set(),
   currentView: "overview",
   messageProjectId: null,
   activeBookingId: null,
@@ -53,6 +62,7 @@ const pageTitles = {
   bookings: "Project requests & orders",
   "payment-requests": "Create payment request",
   "payment-history": "Payment history",
+  coupons: "Coupons & offers",
   clients: "Users & client directory",
   projects: "Project management",
   requests: "Service requests",
@@ -60,14 +70,14 @@ const pageTitles = {
   portfolio: "Portfolio content",
   feedback: "Client feedback",
   notifications: "Studio notifications",
-  broadcasts: "Broadcast notifications",
+  broadcasts: "Communication center",
   settings: "Account settings"
 };
 const projectStatuses = ["planned", "in_progress", "review", "completed", "on_hold"];
 const requestStatuses = ["pending", "accepted", "declined", "in_progress", "completed", "cancelled"];
 const revisionStatuses = ["pending", "in_progress", "completed", "declined"];
-const BROADCAST_RECOVERY_KEY = "priyatam:admin-broadcast-recovery:v1";
-const BROADCAST_RECOVERY_VERSION = 1;
+const BROADCAST_RECOVERY_KEY = "priyatam:admin-broadcast-recovery:v2";
+const BROADCAST_RECOVERY_VERSION = 2;
 let pendingBroadcast = null;
 let broadcastInFlight = false;
 let broadcastRecoveryBlocked = false;
@@ -689,45 +699,114 @@ function renderBroadcastTargets() {
   const projectSelect = document.getElementById("broadcast-project");
   const selectedCustomerId = customerSelect.value;
   const selectedProjectId = projectSelect.value;
+  const activeClients = state.clients.filter((c) => c.account_status !== "deleted" && c.account_status !== "blocked");
 
   customerSelect.innerHTML = '<option value="">Choose a customer</option>' +
-    state.clients.map((client) =>
+    activeClients.map((client) =>
       `<option value="${escapeHTML(client.id)}">${escapeHTML(client.full_name || client.email || "Customer")} · ${escapeHTML(client.email || "")}</option>`
     ).join("");
   projectSelect.innerHTML = '<option value="">Choose a project</option>' +
     state.projects
-      .filter((project) => state.clients.some((client) => client.id === project.client_id))
+      .filter((project) => activeClients.some((client) => client.id === project.client_id))
       .map((project) => {
-        const client = state.clients.find((item) => item.id === project.client_id);
+        const client = activeClients.find((item) => item.id === project.client_id);
         const clientName = client?.full_name || client?.email || "Customer";
         return `<option value="${escapeHTML(project.id)}">${escapeHTML(project.title)} · ${escapeHTML(clientName)}</option>`;
       })
       .join("");
 
-  if (state.clients.some((client) => client.id === selectedCustomerId)) {
+  if (activeClients.some((client) => client.id === selectedCustomerId)) {
     customerSelect.value = selectedCustomerId;
   }
   if (state.projects.some((project) => project.id === selectedProjectId)) {
     projectSelect.value = selectedProjectId;
   }
+  renderBroadcastClientChecklist();
+  renderBroadcastExternalChecklist();
   updateBroadcastAudienceControls();
+}
+
+function renderBroadcastClientChecklist() {
+  const container = document.getElementById("broadcast-client-checklist");
+  if (!container) return;
+  const query = (document.getElementById("broadcast-client-search")?.value || "").trim().toLowerCase();
+  const activeClients = state.clients.filter((c) => c.account_status !== "deleted" && c.account_status !== "blocked");
+  const filtered = activeClients.filter((c) =>
+    !query || `${c.full_name || ""} ${c.email || ""}`.toLowerCase().includes(query)
+  );
+  if (!filtered.length) {
+    container.innerHTML = '<p class="form-note">No active registered clients match this filter.</p>';
+    return;
+  }
+  container.innerHTML = filtered.map((client) => {
+    const checked = state.commSelectedClientIds.has(client.id) ? "checked" : "";
+    return `
+      <label class="comm-check-option">
+        <input type="checkbox" class="comm-client-checkbox" value="${escapeHTML(client.id)}" ${checked}>
+        <span><strong>${escapeHTML(client.full_name || "Client")}</strong><small>${escapeHTML(client.email || "")}</small></span>
+      </label>`;
+  }).join("");
+}
+
+function renderBroadcastExternalChecklist() {
+  const container = document.getElementById("broadcast-external-checklist");
+  if (!container) return;
+  const activeContacts = state.externalContacts.filter((c) => c.is_active !== false);
+  if (state.externalContactsSchemaPending) {
+    container.innerHTML = '<p class="form-note">External contacts database migration pending — manual emails still work once deployed.</p>';
+    return;
+  }
+  if (!activeContacts.length) {
+    container.innerHTML = '<p class="form-note">No saved active external contacts yet. Add contacts on the right or enter emails below.</p>';
+    return;
+  }
+  container.innerHTML = activeContacts.map((contact) => {
+    const checked = state.commSelectedExternalIds.has(contact.id) ? "checked" : "";
+    return `
+      <label class="comm-check-option">
+        <input type="checkbox" class="comm-external-checkbox" value="${escapeHTML(contact.id)}" ${checked}>
+        <span><strong>${escapeHTML(contact.full_name || contact.email)}</strong><small>${escapeHTML(contact.email)}${contact.company ? ` · ${escapeHTML(contact.company)}` : ""}</small></span>
+      </label>`;
+  }).join("");
 }
 
 function updateBroadcastAudienceControls() {
   const audience = document.getElementById("broadcast-audience").value;
   const customerWrap = document.getElementById("broadcast-customer-wrap");
   const projectWrap = document.getElementById("broadcast-project-wrap");
+  const selectedClientsWrap = document.getElementById("broadcast-selected-clients-wrap");
+  const externalWrap = document.getElementById("broadcast-external-wrap");
   const customerSelect = document.getElementById("broadcast-customer");
   const projectSelect = document.getElementById("broadcast-project");
+  const sendEmailChk = document.getElementById("broadcast-send-email");
+  const sendNotifChk = document.getElementById("broadcast-send-notification");
+
   const needsCustomer = audience === "customer";
   const needsProject = audience === "project";
+  const needsMultiClients = audience === "selected_customers" || audience === "mixed";
+  const needsExternal = audience === "external_emails" || audience === "mixed";
 
   customerWrap.hidden = !needsCustomer;
   projectWrap.hidden = !needsProject;
+  if (selectedClientsWrap) selectedClientsWrap.hidden = !needsMultiClients;
+  if (externalWrap) externalWrap.hidden = !needsExternal;
+
   customerSelect.disabled = !needsCustomer;
   customerSelect.required = needsCustomer;
   projectSelect.disabled = !needsProject;
   projectSelect.required = needsProject;
+
+  if (sendNotifChk) {
+    if (audience === "external_emails") {
+      sendNotifChk.checked = false;
+      sendNotifChk.disabled = true;
+    } else {
+      sendNotifChk.disabled = false;
+    }
+  }
+  if (sendEmailChk && audience === "external_emails") {
+    sendEmailChk.checked = true;
+  }
 }
 
 function formatInrPaise(paise, fallback = "Pending Quote") {
@@ -1241,7 +1320,7 @@ function renderPaymentHistory() {
           <td><strong>${escapeHTML(b?.client_name || "Client")}</strong><small class="table-subtext">${escapeHTML(b?.client_email || "")}</small></td>
           <td><strong>${escapeHTML(b?.project_title || "Project")}</strong><small class="table-subtext">${escapeHTML(b?.booking_code || "—")}</small></td>
           <td>${escapeHTML(formatInrPaise(totalQuoted))}</td>
-          <td><strong>${escapeHTML(formatInrPaise(p.amount_paise))}</strong></td>
+          <td><strong>${escapeHTML(formatInrPaise(p.amount_paise))}</strong>${p.discount_paise > 0 && p.coupon_code ? `<small class="discount-text">Coupon ${escapeHTML(p.coupon_code)} (-${escapeHTML(formatInrPaise(p.discount_paise))})</small>` : ""}</td>
           <td>${escapeHTML(remBalance !== null && remBalance !== undefined ? formatInrPaise(remBalance) : "—")}</td>
           <td><small class="mono-id">${escapeHTML(payId || "Pending")}</small></td>
           <td><small class="mono-id">${escapeHTML(orderId || "—")}</small></td>
@@ -1355,6 +1434,9 @@ function renderAll() {
   renderFeedbackModeration();
   renderNotifications();
   renderBroadcastTargets();
+  renderExternalContacts();
+  renderCommunicationHistory();
+  renderCoupons();
 }
 
 async function loadProfileRowsWithSchemaFallback() {
@@ -1470,14 +1552,36 @@ async function loadData() {
     state.feedbackSchemaPending = false;
   }
 
+  const extRes = await state.client
+    .from("external_contacts")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(500);
+  if (extRes.error && ["42P01", "PGRST205"].includes(extRes.error.code)) {
+    state.externalContacts = [];
+    state.externalContactsSchemaPending = true;
+  } else if (extRes.error) {
+    console.warn("Could not load external contacts.", { code: extRes.error.code });
+    state.externalContacts = [];
+  } else {
+    state.externalContacts = extRes.data || [];
+    state.externalContactsSchemaPending = false;
+  }
+
   renderAll();
   void loadUserDirectory({ page: state.userPagination?.page || 1, quiet: true });
+  void loadCoupons({ quiet: true });
+  void loadCommunicationHistory({ quiet: true });
 }
 
 function switchView(viewName) {
   if (!pageTitles[viewName]) return;
   if (viewName === "clients") {
     void loadUserDirectory({ page: state.userPagination?.page || 1, quiet: true });
+  } else if (viewName === "coupons") {
+    void loadCoupons({ quiet: true });
+  } else if (viewName === "broadcasts") {
+    void loadCommunicationHistory({ quiet: true });
   }
   state.currentView = viewName;
   document.getElementById("admin-page-title").textContent = `${pageTitles[viewName]}.`;
@@ -3200,6 +3304,62 @@ function isBroadcastUuid(value) {
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
+function parseManualExternalEmails(rawText) {
+  const tokens = String(rawText || "")
+    .split(/[\n,;]+/)
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const parsed = [];
+  const seen = new Set();
+  for (const token of tokens) {
+    if (/[\r\n]/.test(token)) {
+      return { ok: false, error: "Invalid characters in external email list." };
+    }
+    let name = null;
+    let email = token;
+    const namedMatch = token.match(/^([^<>]{1,120})<([^<>\s@]+@[^<>\s@]+\.[^<>\s@]+)>$/);
+    if (namedMatch) {
+      name = namedMatch[1].trim().replace(/^["']|["']$/g, "").slice(0, 120) || null;
+      email = namedMatch[2].trim();
+    }
+    email = email.toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return { ok: false, error: `Invalid external email address: "${token.slice(0, 60)}"` };
+    }
+    if (!seen.has(email)) {
+      seen.add(email);
+      parsed.push({ email, name, external_contact_id: null });
+    }
+  }
+  return { ok: true, recipients: parsed };
+}
+
+function collectSelectedExternalRecipients() {
+  const map = new Map();
+  for (const contactId of state.commSelectedExternalIds) {
+    const contact = state.externalContacts.find((c) => c.id === contactId && c.is_active !== false);
+    if (contact?.email) {
+      const email = contact.email.trim().toLowerCase();
+      if (!map.has(email)) {
+        map.set(email, {
+          email,
+          name: contact.full_name || null,
+          external_contact_id: contact.id
+        });
+      }
+    }
+  }
+  const manualRaw = document.getElementById("broadcast-manual-emails")?.value || "";
+  const manualRes = parseManualExternalEmails(manualRaw);
+  if (!manualRes.ok) return manualRes;
+  for (const item of manualRes.recipients) {
+    if (!map.has(item.email)) {
+      map.set(item.email, item);
+    }
+  }
+  return { ok: true, recipients: Array.from(map.values()) };
+}
+
 function isValidBroadcastRecovery(value) {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const allowedKeys = new Set([
@@ -3208,8 +3368,13 @@ function isValidBroadcastRecovery(value) {
     "request_key",
     "audience_type",
     "audience_id",
+    "recipient_ids",
+    "external_recipients",
+    "category",
     "title",
     "message",
+    "send_email",
+    "send_notification",
     "expected_recipient_count",
     "started"
   ]);
@@ -3218,7 +3383,8 @@ function isValidBroadcastRecovery(value) {
     value.version !== BROADCAST_RECOVERY_VERSION
     || !isBroadcastUuid(value.actor_id)
     || !isBroadcastUuid(value.request_key)
-    || !["all_customers", "customer", "project"].includes(value.audience_type)
+    || !["all_customers", "customer", "project", "selected_customers", "external_emails", "mixed"].includes(value.audience_type)
+    || !["general", "festival_wishes", "announcement", "promotional_offer", "project_update"].includes(value.category)
     || typeof value.title !== "string"
     || value.title !== value.title.trim()
     || value.title.length < 1
@@ -3227,16 +3393,20 @@ function isValidBroadcastRecovery(value) {
     || typeof value.message !== "string"
     || value.message !== value.message.trim()
     || value.message.length < 1
-    || value.message.length > 1000
+    || value.message.length > 4000
+    || !Array.isArray(value.recipient_ids)
+    || !Array.isArray(value.external_recipients)
+    || typeof value.send_email !== "boolean"
+    || typeof value.send_notification !== "boolean"
     || !Number.isInteger(value.expected_recipient_count)
     || value.expected_recipient_count < 1
     || typeof value.started !== "boolean"
   ) return false;
 
-  if (value.audience_type === "all_customers") {
-    return value.audience_id === null;
+  if (["customer", "project"].includes(value.audience_type)) {
+    return isBroadcastUuid(value.audience_id);
   }
-  return isBroadcastUuid(value.audience_id);
+  return value.audience_id === null;
 }
 
 function persistPendingBroadcast() {
@@ -3248,8 +3418,13 @@ function persistPendingBroadcast() {
     request_key: pendingBroadcast.request_key,
     audience_type: pendingBroadcast.audience_type,
     audience_id: pendingBroadcast.audience_id,
+    recipient_ids: pendingBroadcast.recipient_ids || [],
+    external_recipients: pendingBroadcast.external_recipients || [],
+    category: pendingBroadcast.category || "general",
     title: pendingBroadcast.title,
     message: pendingBroadcast.message,
+    send_email: Boolean(pendingBroadcast.send_email),
+    send_notification: Boolean(pendingBroadcast.send_notification),
     expected_recipient_count: pendingBroadcast.expected_recipient_count,
     started: pendingBroadcast.started
   };
@@ -3290,12 +3465,23 @@ function populateBroadcastConfirmation(broadcast, recovered = false) {
   const customer = state.clients.find((client) => client.id === broadcast.audience_id);
   const project = state.projects.find((item) => item.id === broadcast.audience_id);
   const audienceLabel = broadcast.audience_type === "all_customers"
-    ? "All registered customers"
+    ? "All active registered clients"
+    : broadcast.audience_type === "selected_customers"
+    ? `Selected clients (${(broadcast.recipient_ids || []).length})`
+    : broadcast.audience_type === "external_emails"
+    ? `External contacts / emails (${(broadcast.external_recipients || []).length})`
+    : broadcast.audience_type === "mixed"
+    ? `Selected clients (${(broadcast.recipient_ids || []).length}) + External (${(broadcast.external_recipients || []).length})`
     : broadcast.audience_type === "customer"
     ? customer?.full_name || customer?.email || "Selected customer"
     : `${project?.title || "Selected project"} — ${state.clients.find((client) => client.id === project?.client_id)?.full_name || "Project client"}`;
 
-  document.getElementById("broadcast-confirm-audience").textContent = audienceLabel;
+  const channels = [
+    broadcast.send_email ? "Resend Email" : null,
+    broadcast.send_notification ? "Dashboard Notification" : null
+  ].filter(Boolean).join(" + ");
+
+  document.getElementById("broadcast-confirm-audience").textContent = `${audienceLabel} [${humanize(broadcast.category || "general")} · ${channels}]`;
   document.getElementById("broadcast-confirm-count").textContent =
     String(broadcast.expected_recipient_count);
   document.getElementById("broadcast-confirm-message-title").textContent = broadcast.title;
@@ -3365,8 +3551,13 @@ function restorePendingBroadcast() {
   pendingBroadcast = {
     audience_type: recoveryState.audience_type,
     audience_id: recoveryState.audience_id,
+    recipient_ids: recoveryState.recipient_ids || [],
+    external_recipients: recoveryState.external_recipients || [],
+    category: recoveryState.category || "general",
     title: recoveryState.title,
     message: recoveryState.message,
+    send_email: Boolean(recoveryState.send_email),
+    send_notification: Boolean(recoveryState.send_notification),
     expected_recipient_count: recoveryState.expected_recipient_count,
     request_key: recoveryState.request_key,
     started: recoveryState.started,
@@ -3376,6 +3567,9 @@ function restorePendingBroadcast() {
 
   const form = document.getElementById("broadcast-form");
   form.elements.namedItem("audience_type").value = pendingBroadcast.audience_type;
+  if (form.elements.namedItem("category")) {
+    form.elements.namedItem("category").value = pendingBroadcast.category;
+  }
   if (pendingBroadcast.audience_type === "customer") {
     form.elements.namedItem("customer_id").value = pendingBroadcast.audience_id;
   } else if (pendingBroadcast.audience_type === "project") {
@@ -3383,6 +3577,12 @@ function restorePendingBroadcast() {
   }
   form.elements.namedItem("title").value = pendingBroadcast.title;
   form.elements.namedItem("message").value = pendingBroadcast.message;
+  if (form.elements.namedItem("send_email")) {
+    form.elements.namedItem("send_email").checked = pendingBroadcast.send_email;
+  }
+  if (form.elements.namedItem("send_notification")) {
+    form.elements.namedItem("send_notification").checked = pendingBroadcast.send_notification;
+  }
   updateBroadcastAudienceControls();
   populateBroadcastConfirmation(pendingBroadcast, true);
 }
@@ -3435,14 +3635,54 @@ async function previewBroadcast(event) {
 
   const form = event.currentTarget;
   const audienceType = form.elements.namedItem("audience_type").value;
+  const category = form.elements.namedItem("category")?.value || "general";
   const audienceId = audienceType === "customer"
     ? form.elements.namedItem("customer_id").value
     : audienceType === "project"
     ? form.elements.namedItem("project_id").value
     : null;
+  const recipientIds = (audienceType === "selected_customers" || audienceType === "mixed")
+    ? Array.from(state.commSelectedClientIds)
+    : [];
+  const externalRes = (audienceType === "external_emails" || audienceType === "mixed")
+    ? collectSelectedExternalRecipients()
+    : { ok: true, recipients: [] };
+
+  const feedback = document.getElementById("broadcast-feedback");
+  if (!externalRes.ok) {
+    setFeedback(feedback, externalRes.error, "error");
+    return;
+  }
+  const externalRecipients = externalRes.recipients;
+
+  if (audienceType === "selected_customers" && recipientIds.length === 0) {
+    setFeedback(feedback, "Select at least one registered client.", "error");
+    return;
+  }
+  if (audienceType === "external_emails" && externalRecipients.length === 0) {
+    setFeedback(feedback, "Select saved external contacts or enter at least one external email.", "error");
+    return;
+  }
+  if (audienceType === "mixed" && recipientIds.length === 0 && externalRecipients.length === 0) {
+    setFeedback(feedback, "Select at least one registered client or external email recipient.", "error");
+    return;
+  }
+
+  const sendEmail = Boolean(document.getElementById("broadcast-send-email")?.checked);
+  const sendNotification = audienceType === "external_emails"
+    ? false
+    : Boolean(document.getElementById("broadcast-send-notification")?.checked);
+  if (!sendEmail && !sendNotification) {
+    setFeedback(feedback, "Enable Email delivery, Dashboard Notification, or both.", "error");
+    return;
+  }
+  if (audienceType === "external_emails" && !sendEmail) {
+    setFeedback(feedback, "External recipients can only receive Email delivery.", "error");
+    return;
+  }
+
   const title = form.elements.namedItem("title").value.trim();
   const message = form.elements.namedItem("message").value.trim();
-  const feedback = document.getElementById("broadcast-feedback");
   const button = document.getElementById("broadcast-review-button");
 
   setFeedback(feedback, "Checking recipient count…");
@@ -3453,8 +3693,13 @@ async function previewBroadcast(event) {
       action: "preview",
       audience_type: audienceType,
       audience_id: audienceId,
+      recipient_ids: recipientIds,
+      external_recipients: externalRecipients,
+      category,
       title,
-      message
+      message,
+      send_email: sendEmail,
+      send_notification: sendNotification
     });
     if (!Number.isInteger(preview.recipient_count) || preview.recipient_count < 1) {
       throw new Error("recipient_preview_invalid");
@@ -3464,8 +3709,13 @@ async function previewBroadcast(event) {
       actor_id: state.user.id,
       audience_type: audienceType,
       audience_id: audienceId,
+      recipient_ids: recipientIds,
+      external_recipients: externalRecipients,
+      category,
       title,
       message,
+      send_email: sendEmail,
+      send_notification: sendNotification,
       expected_recipient_count: preview.recipient_count,
       request_key: createBroadcastRequestKey(),
       started: false
@@ -3530,13 +3780,18 @@ async function confirmBroadcast() {
 
   let summary = null;
   try {
-    for (let round = 0; round < 4; round += 1) {
+    for (let round = 0; round < 20; round += 1) {
       summary = await callBroadcastFunction({
         action: "send",
         audience_type: pendingBroadcast.audience_type,
         audience_id: pendingBroadcast.audience_id,
+        recipient_ids: pendingBroadcast.recipient_ids || [],
+        external_recipients: pendingBroadcast.external_recipients || [],
+        category: pendingBroadcast.category || "general",
         title: pendingBroadcast.title,
         message: pendingBroadcast.message,
+        send_email: Boolean(pendingBroadcast.send_email),
+        send_notification: Boolean(pendingBroadcast.send_notification),
         request_key: pendingBroadcast.request_key,
         expected_recipient_count: pendingBroadcast.expected_recipient_count,
         confirmed: true
@@ -3603,11 +3858,15 @@ async function confirmBroadcast() {
     });
     closeDialog(document.getElementById("broadcast-confirm-dialog"));
     showNotice(
-      `${expectedRecipientCount} customer notification(s) saved. Emails sent: ${sentCount}; skipped for unverified addresses: ${skippedCount}.`
+      `Communication delivered to ${expectedRecipientCount} recipient(s). Emails sent: ${sentCount}; skipped: ${skippedCount}.`
     );
     document.getElementById("broadcast-form").reset();
+    state.commSelectedClientIds.clear();
+    state.commSelectedExternalIds.clear();
+    renderBroadcastTargets();
     setFeedback(document.getElementById("broadcast-feedback"), "");
     updateBroadcastAudienceControls();
+    void loadCommunicationHistory({ quiet: true });
   } else if (status === "partial") {
     setBroadcastConfirmationFeedback(
       `${pendingBroadcast.expected_recipient_count} customer notification(s) are saved. ${failedCount} email delivery/deliveries failed; successful sends will not be duplicated.${retryableFailedCount ? " Retryable email deliveries can be attempted again." : " The retry limit has been reached; check Resend delivery logs before sending a separate update."}`,
@@ -3631,6 +3890,455 @@ async function confirmBroadcast() {
     });
   }
   broadcastInFlight = false;
+}
+
+// -----------------------------------------------------------------------------
+// Admin Communication Center: External Contacts & Campaign History
+// -----------------------------------------------------------------------------
+function renderExternalContacts() {
+  const table = document.getElementById("external-contacts-table");
+  if (!table) return;
+  if (state.externalContactsSchemaPending) {
+    table.innerHTML = noRows("External contacts migration is pending activation.", 4);
+    return;
+  }
+  const rows = state.externalContacts.filter((c) => matchesSearch(c.full_name, c.email, c.company, c.notes));
+  table.innerHTML = rows.length
+    ? rows.map((c) => `
+      <tr>
+        <td><strong>${escapeHTML(c.full_name || "Contact")}</strong><small class="table-subtext">${escapeHTML(c.email)}</small></td>
+        <td>${escapeHTML(c.company || "—")}</td>
+        <td>${statusBadge(c.is_active === false ? "inactive" : "active")}</td>
+        <td class="table-actions">
+          <button class="text-button" type="button" data-action="use-ext-contact" data-id="${escapeHTML(c.id)}">Select</button>
+          <button class="text-button" type="button" data-action="edit-ext-contact" data-id="${escapeHTML(c.id)}">Edit</button>
+          <button class="text-button" type="button" data-action="toggle-ext-contact" data-id="${escapeHTML(c.id)}">${c.is_active === false ? "Enable" : "Disable"}</button>
+          <button class="text-button danger-text" type="button" data-action="delete-ext-contact" data-id="${escapeHTML(c.id)}">Delete</button>
+        </td>
+      </tr>`).join("")
+    : noRows("No saved external contacts yet.", 4);
+}
+
+function resetExternalContactForm() {
+  document.getElementById("ext-contact-id").value = "";
+  document.getElementById("ext-contact-name").value = "";
+  document.getElementById("ext-contact-email").value = "";
+  document.getElementById("ext-contact-company").value = "";
+  document.getElementById("ext-contact-notes").value = "";
+  setFeedback(document.getElementById("ext-contact-feedback"), "");
+}
+
+function editExternalContact(id) {
+  const contact = state.externalContacts.find((c) => c.id === id);
+  if (!contact) return;
+  document.getElementById("ext-contact-id").value = contact.id;
+  document.getElementById("ext-contact-name").value = contact.full_name || "";
+  document.getElementById("ext-contact-email").value = contact.email || "";
+  document.getElementById("ext-contact-company").value = contact.company || "";
+  document.getElementById("ext-contact-notes").value = contact.notes || "";
+  setFeedback(document.getElementById("ext-contact-feedback"), `Editing ${contact.email}`);
+}
+
+function selectExternalContactForCampaign(id) {
+  const contact = state.externalContacts.find((c) => c.id === id);
+  if (!contact || contact.is_active === false) {
+    showNotice("Enable this contact before selecting for email campaign.", "error");
+    return;
+  }
+  state.commSelectedExternalIds.add(id);
+  const audienceEl = document.getElementById("broadcast-audience");
+  if (audienceEl && !["external_emails", "mixed"].includes(audienceEl.value)) {
+    audienceEl.value = "external_emails";
+  }
+  renderBroadcastExternalChecklist();
+  updateBroadcastAudienceControls();
+  showNotice(`Added ${contact.email} to recipients.`);
+}
+
+async function saveExternalContactForm(event) {
+  event.preventDefault();
+  const feedback = document.getElementById("ext-contact-feedback");
+  const id = document.getElementById("ext-contact-id").value.trim();
+  const fullName = document.getElementById("ext-contact-name").value.trim();
+  const email = document.getElementById("ext-contact-email").value.trim().toLowerCase();
+  const company = document.getElementById("ext-contact-company").value.trim();
+  const notes = document.getElementById("ext-contact-notes").value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    setFeedback(feedback, "Enter a valid email address.", "error");
+    return;
+  }
+  setFeedback(feedback, "Saving contact…");
+  const payload = {
+    full_name: fullName,
+    email,
+    company,
+    notes,
+    ...(id ? {} : { created_by: state.user?.id || null })
+  };
+  const { error } = id
+    ? await state.client.from("external_contacts").update(payload).eq("id", id)
+    : await state.client.from("external_contacts").insert(payload);
+  if (error) {
+    setFeedback(
+      feedback,
+      error.code === "23505" ? "A saved contact with this email already exists." : (error.message || "Could not save contact."),
+      "error"
+    );
+    return;
+  }
+  resetExternalContactForm();
+  setFeedback(feedback, "External contact saved.", "success");
+  await loadData();
+}
+
+async function toggleExternalContact(id) {
+  const contact = state.externalContacts.find((c) => c.id === id);
+  if (!contact) return;
+  const { error } = await state.client
+    .from("external_contacts")
+    .update({ is_active: contact.is_active === false })
+    .eq("id", id);
+  if (error) throw error;
+  await loadData();
+}
+
+async function deleteExternalContact(id) {
+  const contact = state.externalContacts.find((c) => c.id === id);
+  if (!contact) return;
+  const { error } = await state.client.from("external_contacts").delete().eq("id", id);
+  if (error) throw error;
+  state.commSelectedExternalIds.delete(id);
+  showNotice(`Deleted external contact ${contact.email}.`);
+  await loadData();
+}
+
+function applyCommPreset(presetKey) {
+  const presets = {
+    festival_wishes: {
+      category: "festival_wishes",
+      title: "Warm Festive Wishes from Priyatam Edits",
+      message: "Wishing you and your team joy, prosperity, and a wonderful festive season! Thank you for creating memorable stories with Priyatam Edits. Whenever you are ready for your next reel, brand film, or event edit, we are here for you."
+    },
+    announcement: {
+      category: "announcement",
+      title: "Studio Announcement — Priyatam Edits",
+      message: "Hello! We have exciting new post-production slots and upgraded color-grading workflows open this week at Priyatam Edits. Log in to your Client Dashboard or reply to share your next project brief."
+    },
+    promotional_offer: {
+      category: "promotional_offer",
+      title: "Special Studio Offer for Your Next Edit",
+      message: "Enjoy an exclusive studio offer on your next booking with Priyatam Edits! Apply your promo coupon inside the My Payments section of your Client Dashboard when settling your upcoming quotation."
+    }
+  };
+  const preset = presets[presetKey];
+  if (!preset) return;
+  const catEl = document.getElementById("broadcast-category");
+  const titleEl = document.getElementById("broadcast-title");
+  const msgEl = document.getElementById("broadcast-message");
+  if (catEl) catEl.value = preset.category;
+  if (titleEl) titleEl.value = preset.title;
+  if (msgEl) msgEl.value = preset.message;
+}
+
+async function loadCommunicationHistory({ quiet = false } = {}) {
+  try {
+    const res = await callBroadcastFunction({ action: "history", limit: 30 });
+    state.communicationHistory = Array.isArray(res.campaigns) ? res.campaigns : [];
+    renderCommunicationHistory();
+  } catch (err) {
+    if (!quiet) {
+      showNotice("Could not refresh communication history right now.", "error");
+    }
+  }
+}
+
+function renderCommunicationHistory() {
+  const table = document.getElementById("comm-history-table");
+  if (!table) return;
+  const rows = state.communicationHistory.filter((item) =>
+    matchesSearch(item.title, item.category, item.audience_type, item.status)
+  );
+  table.innerHTML = rows.length
+    ? rows.map((c) => `
+      <tr>
+        <td>${escapeHTML(formatDateTime(c.created_at))}</td>
+        <td><span class="status-badge">${escapeHTML(humanize(c.category || "general"))}</span></td>
+        <td><strong>${escapeHTML(c.title)}</strong><small class="table-subtext">${escapeHTML(humanize(c.audience_type))}</small></td>
+        <td>${Number(c.recipient_count || 0)}</td>
+        <td>
+          <small class="table-subtext">Sent: ${Number(c.sent_count || 0)} · Failed: ${Number(c.failed_count || 0)} · Pending: ${Number(c.pending_count || 0)} · Skipped: ${Number(c.skipped_count || 0)}</small>
+        </td>
+        <td>${statusBadge(c.status === "sent" ? "completed" : c.status === "partial" ? "failed" : "in_progress")}</td>
+        <td><button class="text-button" type="button" data-action="view-comm-history" data-id="${escapeHTML(c.id)}">Deliveries →</button></td>
+      </tr>`).join("")
+    : noRows("No communication campaigns recorded yet.", 7);
+}
+
+async function openCommunicationHistoryDetails(broadcastId) {
+  const bodyEl = document.getElementById("comm-history-dialog-body");
+  if (!bodyEl) return;
+  bodyEl.innerHTML = '<div class="empty-state">Loading recipient delivery statuses…</div>';
+  showDialog(document.getElementById("comm-history-dialog"));
+  const res = await callBroadcastFunction({ action: "history", broadcast_id: broadcastId });
+  const deliveries = Array.isArray(res.deliveries) ? res.deliveries : [];
+  if (!deliveries.length) {
+    bodyEl.innerHTML = emptyState("No recipient delivery rows found.");
+    return;
+  }
+  bodyEl.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Recipient</th>
+            <th>Type</th>
+            <th>Email Status</th>
+            <th>Attempts</th>
+            <th>Resend / Error</th>
+            <th>Updated</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${deliveries.map((d) => `
+            <tr>
+              <td><strong>${escapeHTML(d.recipient_name || "Recipient")}</strong><small class="table-subtext">${escapeHTML(d.recipient_email || "No email")}</small></td>
+              <td>${escapeHTML(humanize(d.recipient_type || "customer"))}</td>
+              <td>${statusBadge(d.email_status)}</td>
+              <td>${Number(d.attempts || 0)}</td>
+              <td><small class="mono-id">${escapeHTML(d.resend_id || d.error_code || "—")}</small></td>
+              <td>${escapeHTML(formatDateTime(d.updated_at))}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`;
+}
+
+// -----------------------------------------------------------------------------
+// Admin Coupon System Management
+// -----------------------------------------------------------------------------
+function renderCouponClientChecklist() {
+  const list = document.getElementById("coupon-client-checklist");
+  if (!list) return;
+  const query = (document.getElementById("coupon-client-search")?.value || "").trim().toLowerCase();
+  const activeClients = state.clients.filter((c) => c.account_status !== "deleted");
+  const filtered = activeClients.filter((c) =>
+    !query || `${c.full_name || ""} ${c.email || ""}`.toLowerCase().includes(query)
+  );
+  if (!filtered.length) {
+    list.innerHTML = '<p class="form-note">No clients match this search.</p>';
+    return;
+  }
+  list.innerHTML = filtered.map((client) => {
+    const checked = state.couponSelectedClientIds.has(client.id) ? "checked" : "";
+    return `
+      <label class="comm-check-option">
+        <input type="checkbox" class="coupon-client-checkbox" value="${escapeHTML(client.id)}" ${checked}>
+        <span><strong>${escapeHTML(client.full_name || "Client")}</strong><small>${escapeHTML(client.email || "")}</small></span>
+      </label>`;
+  }).join("");
+}
+
+function syncCouponFormVisibility() {
+  const vis = document.getElementById("coupon-visibility")?.value || "public";
+  const privatePanel = document.getElementById("coupon-private-panel");
+  if (privatePanel) privatePanel.hidden = vis !== "private";
+
+  const type = document.getElementById("coupon-discount-type")?.value || "percentage";
+  const label = document.getElementById("coupon-discount-value-label");
+  const valInput = document.getElementById("coupon-discount-value");
+  if (label) {
+    label.innerHTML = type === "fixed"
+      ? "Fixed Discount Amount (INR) <span>*</span>"
+      : "Percentage Off (%) <span>*</span>";
+  }
+  if (valInput) {
+    valInput.placeholder = type === "fixed" ? "e.g. 500" : "e.g. 20";
+    valInput.max = type === "percentage" ? "100" : "";
+  }
+}
+
+function resetCouponForm() {
+  document.getElementById("coupon-id").value = "";
+  document.getElementById("coupon-form").reset();
+  document.getElementById("coupon-form-heading").textContent = "Create Coupon";
+  document.getElementById("coupon-is-active").checked = true;
+  document.getElementById("coupon-max-per-customer").value = "1";
+  document.getElementById("coupon-min-order-inr").value = "0";
+  state.couponSelectedClientIds.clear();
+  document.getElementById("coupon-target-emails").value = "";
+  renderCouponClientChecklist();
+  syncCouponFormVisibility();
+  setFeedback(document.getElementById("coupon-form-feedback"), "");
+}
+
+function editCoupon(id) {
+  const c = state.coupons.find((item) => item.id === id);
+  if (!c) return;
+  document.getElementById("coupon-id").value = c.id;
+  document.getElementById("coupon-form-heading").textContent = `Edit Coupon ${c.code}`;
+  document.getElementById("coupon-code").value = c.code;
+  document.getElementById("coupon-visibility").value = c.visibility;
+  document.getElementById("coupon-title").value = c.title;
+  document.getElementById("coupon-description").value = c.description || "";
+  document.getElementById("coupon-discount-type").value = c.discount_type;
+  document.getElementById("coupon-discount-value").value = c.discount_type === "percentage"
+    ? String(c.discount_percent ?? "")
+    : String(Math.round(Number(c.discount_amount_paise || 0) / 100));
+  document.getElementById("coupon-min-order-inr").value = String(Math.round(Number(c.min_order_paise || 0) / 100));
+  document.getElementById("coupon-max-discount-inr").value = c.max_discount_paise ? String(Math.round(Number(c.max_discount_paise) / 100)) : "";
+  document.getElementById("coupon-starts-at").value = c.starts_at ? new Date(c.starts_at).toISOString().slice(0, 16) : "";
+  document.getElementById("coupon-expires-at").value = c.expires_at ? new Date(c.expires_at).toISOString().slice(0, 16) : "";
+  document.getElementById("coupon-max-total").value = c.max_total_uses ? String(c.max_total_uses) : "";
+  document.getElementById("coupon-max-per-customer").value = String(c.max_uses_per_customer || 1);
+  document.getElementById("coupon-is-active").checked = Boolean(c.is_active);
+
+  state.couponSelectedClientIds.clear();
+  const emails = [];
+  for (const a of c.assignments || []) {
+    if (a.client_id) state.couponSelectedClientIds.add(a.client_id);
+    if (a.target_email) emails.push(a.target_email);
+  }
+  document.getElementById("coupon-target-emails").value = emails.join(", ");
+  renderCouponClientChecklist();
+  syncCouponFormVisibility();
+  setFeedback(document.getElementById("coupon-form-feedback"), `Loaded ${c.code} for editing.`);
+}
+
+async function loadCoupons({ quiet = false } = {}) {
+  try {
+    const res = await callAdminEdgeAction("coupon-action", { action: "list_coupons" });
+    state.coupons = Array.isArray(res.coupons) ? res.coupons : [];
+    state.couponRedemptions = Array.isArray(res.redemptions) ? res.redemptions : [];
+    state.couponsSchemaPending = false;
+    renderCoupons();
+    renderCouponClientChecklist();
+  } catch (err) {
+    state.couponsSchemaPending = true;
+    renderCoupons();
+    if (!quiet) {
+      showNotice(err?.message || "Could not load coupons (deploy migration & Edge Function first).", "error");
+    }
+  }
+}
+
+function renderCoupons() {
+  const table = document.getElementById("coupons-table");
+  if (!table) return;
+  if (state.couponsSchemaPending && !state.coupons.length) {
+    table.innerHTML = noRows("Coupon database migration / Edge Function deployment pending.", 6);
+    return;
+  }
+  const rows = state.coupons.filter((c) => matchesSearch(c.code, c.title, c.visibility, c.discount_type));
+  table.innerHTML = rows.length
+    ? rows.map((c) => {
+      const discountLabel = c.discount_type === "percentage"
+        ? `${Number(c.discount_percent)}% OFF${c.max_discount_paise ? ` (Max ${formatInrPaise(c.max_discount_paise)})` : ""}`
+        : `${formatInrPaise(c.discount_amount_paise)} OFF`;
+      const minLabel = c.min_order_paise > 0 ? `Min: ${formatInrPaise(c.min_order_paise)}` : "No min order";
+      const usedLabel = `${Number(c.applied_count || 0)} / ${c.max_total_uses ?? "∞"} used (${c.max_uses_per_customer}/user)`;
+      const expired = c.expires_at && new Date(c.expires_at).getTime() <= Date.now();
+      const statusText = !c.is_active ? "inactive" : expired ? "expired" : "active";
+      return `
+        <tr>
+          <td><strong>${escapeHTML(c.code)}</strong><small class="table-subtext">${escapeHTML(c.title)}</small></td>
+          <td><strong>${escapeHTML(discountLabel)}</strong><small class="table-subtext">${escapeHTML(minLabel)}</small></td>
+          <td>
+            <span class="status-badge">${escapeHTML(humanize(c.visibility))}</span>
+            <small class="table-subtext">${escapeHTML(usedLabel)}${c.visibility === "private" ? ` · ${(c.assignments || []).length} target(s)` : ""}</small>
+          </td>
+          <td>
+            <small class="table-subtext">From: ${escapeHTML(c.starts_at ? formatDate(c.starts_at) : "Immediate")}</small>
+            <small class="table-subtext">Ends: ${escapeHTML(c.expires_at ? formatDate(c.expires_at) : "No expiry")}</small>
+          </td>
+          <td>${statusBadge(statusText === "active" ? "completed" : statusText === "expired" ? "failed" : "cancelled")}</td>
+          <td class="table-actions">
+            <button class="text-button" type="button" data-action="edit-coupon" data-id="${escapeHTML(c.id)}">Edit</button>
+            <button class="text-button" type="button" data-action="toggle-coupon" data-id="${escapeHTML(c.id)}">${c.is_active ? "Disable" : "Enable"}</button>
+            <button class="text-button danger-text" type="button" data-action="delete-coupon" data-id="${escapeHTML(c.id)}">Delete</button>
+          </td>
+        </tr>`;
+    }).join("")
+    : noRows("No coupons created yet.", 6);
+}
+
+async function saveCouponForm(event) {
+  event.preventDefault();
+  const feedback = document.getElementById("coupon-form-feedback");
+  const btn = document.getElementById("coupon-save-btn");
+  const id = document.getElementById("coupon-id").value.trim() || null;
+  const code = document.getElementById("coupon-code").value.trim().toUpperCase();
+  const visibility = document.getElementById("coupon-visibility").value;
+  const title = document.getElementById("coupon-title").value.trim();
+  const description = document.getElementById("coupon-description").value.trim();
+  const discountType = document.getElementById("coupon-discount-type").value;
+  const discountVal = Number(document.getElementById("coupon-discount-value").value);
+  const minOrderInr = Number(document.getElementById("coupon-min-order-inr").value || 0);
+  const maxDiscountRaw = document.getElementById("coupon-max-discount-inr").value.trim();
+  const startsAtRaw = document.getElementById("coupon-starts-at").value.trim();
+  const expiresAtRaw = document.getElementById("coupon-expires-at").value.trim();
+  const maxTotalRaw = document.getElementById("coupon-max-total").value.trim();
+  const maxPerCustomer = Number(document.getElementById("coupon-max-per-customer").value || 1);
+  const isActive = Boolean(document.getElementById("coupon-is-active").checked);
+
+  const rawTargetEmails = document.getElementById("coupon-target-emails").value
+    .split(/[\n,;]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+
+  btn.disabled = true;
+  setFeedback(feedback, "Validating and saving coupon…");
+  try {
+    await callAdminEdgeAction("coupon-action", {
+      action: "save_coupon",
+      ...(id ? { id } : {}),
+      code,
+      title,
+      description,
+      visibility,
+      discount_type: discountType,
+      discount_percent: discountType === "percentage" ? discountVal : null,
+      discount_amount_paise: discountType === "fixed" ? Math.round(discountVal * 100) : null,
+      min_order_paise: Math.round(Math.max(0, minOrderInr) * 100),
+      max_discount_paise: maxDiscountRaw ? Math.round(Number(maxDiscountRaw) * 100) : null,
+      starts_at: startsAtRaw ? new Date(startsAtRaw).toISOString() : null,
+      expires_at: expiresAtRaw ? new Date(expiresAtRaw).toISOString() : null,
+      max_total_uses: maxTotalRaw ? Number(maxTotalRaw) : null,
+      max_uses_per_customer: maxPerCustomer,
+      is_active: isActive,
+      client_ids: visibility === "private" ? Array.from(state.couponSelectedClientIds) : [],
+      target_emails: visibility === "private" ? rawTargetEmails : []
+    });
+    resetCouponForm();
+    setFeedback(feedback, `Coupon ${code} saved cleanly.`, "success");
+    await loadCoupons({ quiet: false });
+  } catch (err) {
+    setFeedback(feedback, err?.message || "Could not save coupon.", "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function toggleCouponActive(id) {
+  const coupon = state.coupons.find((c) => c.id === id);
+  if (!coupon) return;
+  await callAdminEdgeAction("coupon-action", {
+    action: "toggle_coupon",
+    id,
+    is_active: !coupon.is_active
+  });
+  showNotice(`Coupon ${coupon.code} ${!coupon.is_active ? "enabled" : "disabled"}.`);
+  await loadCoupons({ quiet: false });
+}
+
+async function deleteCoupon(id) {
+  const coupon = state.coupons.find((c) => c.id === id);
+  if (!coupon) return;
+  await callAdminEdgeAction("coupon-action", {
+    action: "delete_coupon",
+    id
+  });
+  showNotice(`Coupon ${coupon.code} deleted.`);
+  await loadCoupons({ quiet: false });
 }
 
 function bindActions() {
@@ -3673,7 +4381,15 @@ function bindActions() {
       "reject-feedback": () => moderateFeedback(id, "rejected"),
       "delete-feedback": () => deleteFeedbackItem(id),
       "read-notification": () => markNotificationRead(id),
-      "delete-deliverable": () => deleteDeliverable(button)
+      "delete-deliverable": () => deleteDeliverable(button),
+      "use-ext-contact": () => selectExternalContactForCampaign(id),
+      "edit-ext-contact": () => editExternalContact(id),
+      "toggle-ext-contact": () => toggleExternalContact(id),
+      "delete-ext-contact": () => deleteExternalContact(id),
+      "view-comm-history": () => openCommunicationHistoryDetails(id),
+      "edit-coupon": () => editCoupon(id),
+      "toggle-coupon": () => toggleCouponActive(id),
+      "delete-coupon": () => deleteCoupon(id)
     };
     const action = actions[button.dataset.action];
     if (action) void Promise.resolve(action()).catch(reportError);
@@ -3689,6 +4405,9 @@ function bindActions() {
     renderRevisions();
     renderPortfolio();
     renderFeedbackModeration();
+    renderExternalContacts();
+    renderCommunicationHistory();
+    renderCoupons();
   });
   document.getElementById("feedback-status-filter")?.addEventListener("change", renderFeedbackModeration);
   document.getElementById("um-search")?.addEventListener("input", () => {
@@ -3848,6 +4567,45 @@ function bindActions() {
     if (pendingBroadcast && !broadcastRecoveryBlocked) {
       populateBroadcastConfirmation(pendingBroadcast, pendingBroadcast.recovered);
     }
+  });
+  document.getElementById("broadcast-client-search")?.addEventListener("input", renderBroadcastClientChecklist);
+  document.getElementById("broadcast-client-checklist")?.addEventListener("change", (event) => {
+    const chk = event.target.closest(".comm-client-checkbox");
+    if (!chk) return;
+    if (chk.checked) state.commSelectedClientIds.add(chk.value);
+    else state.commSelectedClientIds.delete(chk.value);
+  });
+  document.getElementById("broadcast-external-checklist")?.addEventListener("change", (event) => {
+    const chk = event.target.closest(".comm-external-checkbox");
+    if (!chk) return;
+    if (chk.checked) state.commSelectedExternalIds.add(chk.value);
+    else state.commSelectedExternalIds.delete(chk.value);
+  });
+  document.querySelectorAll(".comm-preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => applyCommPreset(btn.dataset.commPreset));
+  });
+  document.getElementById("external-contact-form")?.addEventListener("submit", (event) => {
+    void saveExternalContactForm(event).catch(reportError);
+  });
+  document.getElementById("ext-contact-reset-btn")?.addEventListener("click", resetExternalContactForm);
+  document.getElementById("comm-history-refresh-btn")?.addEventListener("click", () => {
+    void loadCommunicationHistory({ quiet: false });
+  });
+  document.getElementById("coupons-refresh-btn")?.addEventListener("click", () => {
+    void loadCoupons({ quiet: false });
+  });
+  document.getElementById("coupon-reset-btn")?.addEventListener("click", resetCouponForm);
+  document.getElementById("coupon-visibility")?.addEventListener("change", syncCouponFormVisibility);
+  document.getElementById("coupon-discount-type")?.addEventListener("change", syncCouponFormVisibility);
+  document.getElementById("coupon-client-search")?.addEventListener("input", renderCouponClientChecklist);
+  document.getElementById("coupon-client-checklist")?.addEventListener("change", (event) => {
+    const chk = event.target.closest(".coupon-client-checkbox");
+    if (!chk) return;
+    if (chk.checked) state.couponSelectedClientIds.add(chk.value);
+    else state.couponSelectedClientIds.delete(chk.value);
+  });
+  document.getElementById("coupon-form")?.addEventListener("submit", (event) => {
+    void saveCouponForm(event).catch(reportError);
   });
 }
 

@@ -12,3 +12,7 @@ verify_jwt = false
 [functions.ai-assistant]
 verify_jwt = false
 
+[functions.coupon-action]
+verify_jwt = true
+
+

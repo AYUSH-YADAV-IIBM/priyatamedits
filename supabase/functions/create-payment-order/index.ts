@@ -94,43 +94,84 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return jsonResponse({ error: "Cancelled or refunded projects cannot accept payment." }, 409, origin);
   }
 
-  // Authoritative payable amount MUST come strictly from DB quotation, never browser input.
-  const payablePaise = Number(pr.payable_amount_paise || 0);
-  const totalProjectPaise = Number(pr.total_project_paise || 0);
-  if (!Number.isInteger(payablePaise) || payablePaise < 100) {
+  // Authoritative base amounts come strictly from DB quotation, never browser input.
+  const basePayablePaise = Number(pr.original_payable_amount_paise ?? pr.payable_amount_paise ?? 0);
+  const baseTotalProjectPaise = Number(pr.original_total_project_paise ?? pr.total_project_paise ?? 0);
+  if (!Number.isInteger(basePayablePaise) || basePayablePaise < 100) {
     return jsonResponse({ error: "Invalid server quotation amount." }, 400, origin);
   }
 
   // Server-side remaining-balance / overpayment guard computed live from captured payment history.
   const { data: paidRows } = await adminClient
     .from("booking_payments")
-    .select("amount_paise, status, raw_metadata")
+    .select("amount_paise, discount_paise, status, raw_metadata")
     .eq("booking_id", pr.booking.id)
     .in("status", ["captured", "partially_refunded"]);
 
   let netAlreadyPaidPaise = 0;
+  let priorDiscountsPaise = 0;
   for (const row of paidRows ?? []) {
     const refunded = isRecord(row.raw_metadata) && Number.isFinite(Number(row.raw_metadata.refunded_paise))
       ? Math.max(0, Math.round(Number(row.raw_metadata.refunded_paise)))
       : 0;
     netAlreadyPaidPaise += Math.max(0, Number(row.amount_paise || 0) - refunded);
+    priorDiscountsPaise += Math.max(0, Number(row.discount_paise || 0));
   }
 
-  const remainingAllowedPaise = Math.max(0, totalProjectPaise - netAlreadyPaidPaise);
+  const remainingAllowedPaise = Math.max(0, baseTotalProjectPaise - netAlreadyPaidPaise);
   if (remainingAllowedPaise <= 0) {
     return jsonResponse({ error: "This project has no remaining unpaid balance." }, 409, origin);
   }
-  if (payablePaise > remainingAllowedPaise) {
+  if (basePayablePaise > remainingAllowedPaise) {
     return jsonResponse({
       error: `Payment request exceeds remaining unpaid project balance (${formatInrFromPaise(remainingAllowedPaise)}). Request an updated quotation from studio.`,
     }, 409, origin);
   }
-  const remainingBalancePaise = Math.max(0, remainingAllowedPaise - payablePaise);
 
-  // Prevent duplicate orders for the same active payment request and amount.
+  const rawCouponCode = typeof body.value.coupon_code === "string"
+    ? body.value.coupon_code.trim().toUpperCase()
+    : "";
+  if (rawCouponCode && !/^[A-Z0-9_-]{3,40}$/.test(rawCouponCode)) {
+    return jsonResponse({ error: "Invalid coupon code format." }, 400, origin);
+  }
+
+  let couponId: string | null = null;
+  let couponCode: string | null = null;
+  let discountPaise = 0;
+  let payablePaise = basePayablePaise;
+  let totalProjectPaise = baseTotalProjectPaise;
+  const customerEmail = String(activeCheck.profile.email || auth.user.email || pr.booking.client_email || "");
+
+  if (rawCouponCode) {
+    const { data: previewCoupon, error: couponErr } = await adminClient.rpc("validate_or_reserve_coupon", {
+      p_coupon_code: rawCouponCode,
+      p_client_id: pr.client_id,
+      p_client_email: customerEmail,
+      p_payment_request_id: pr.id,
+      p_booking_id: pr.booking.id,
+      p_original_payable_paise: basePayablePaise,
+      p_gateway_order_id: null,
+      p_reserve: false,
+    });
+    if (couponErr || !isRecord(previewCoupon)) {
+      return jsonResponse({ error: "Could not validate coupon right now." }, 503, origin);
+    }
+    if (previewCoupon.ok !== true) {
+      return jsonResponse({ error: String(previewCoupon.error || "Coupon cannot be applied.") }, 422, origin);
+    }
+    couponId = typeof previewCoupon.coupon_id === "string" ? previewCoupon.coupon_id : null;
+    couponCode = typeof previewCoupon.coupon_code === "string" ? previewCoupon.coupon_code : rawCouponCode;
+    discountPaise = Number(previewCoupon.discount_paise || 0);
+    payablePaise = Number(previewCoupon.final_payable_paise || basePayablePaise);
+    totalProjectPaise = Math.max(payablePaise, baseTotalProjectPaise - discountPaise);
+  }
+
+  const remainingBalancePaise = Math.max(0, Math.max(payablePaise, totalProjectPaise - netAlreadyPaidPaise) - payablePaise);
+
+  // Prevent duplicate orders ONLY if exact same quotation, amount, and coupon match cleanly.
   const { data: existingOrder } = await adminClient
     .from("booking_payments")
-    .select("id, gateway_order_id, payment_session_id, amount_paise, status")
+    .select("id, gateway_order_id, payment_session_id, amount_paise, coupon_code, status")
     .eq("payment_request_id", pr.id)
     .eq("payment_gateway", "cashfree")
     .eq("amount_paise", payablePaise)
@@ -139,62 +180,113 @@ Deno.serve(async (req: Request): Promise<Response> => {
     .limit(1)
     .maybeSingle();
 
-  if (existingOrder?.gateway_order_id) {
-    const check = await callCashfreeApi(
-      cfConfig,
-      "GET",
-      `/orders/${encodeURIComponent(existingOrder.gateway_order_id)}`,
-    );
-    const cfOrder = isRecord(check.data) ? check.data : null;
-    if (check.ok && cfOrder) {
-      if (cfOrder.order_status === "PAID") {
-        return jsonResponse({
-          error: "This quotation already has a completed payment pending confirmation. Refresh payment status to view receipt.",
-          order_id: existingOrder.gateway_order_id,
-        }, 409, origin);
-      }
-      const sessionId = typeof cfOrder.payment_session_id === "string"
-        ? cfOrder.payment_session_id
-        : existingOrder.payment_session_id;
-      if (
-        cfOrder.order_status === "ACTIVE" &&
-        typeof sessionId === "string" &&
-        sessionId.length > 0 &&
-        inrAmountToPaise(cfOrder.order_amount) === payablePaise &&
-        cfOrder.order_currency === "INR"
-      ) {
-        if (!existingOrder.payment_session_id) {
-          await adminClient
-            .from("booking_payments")
-            .update({ payment_session_id: sessionId })
-            .eq("id", existingOrder.id);
+  const existingOrderMatchesCoupon = existingOrder &&
+    ((existingOrder.coupon_code ? String(existingOrder.coupon_code).toUpperCase() : null) === (couponCode || null));
+
+  if (existingOrder?.gateway_order_id && existingOrderMatchesCoupon) {
+    let reservationValid = !couponCode;
+    if (couponCode) {
+      const { data: resRow } = await adminClient
+        .from("coupon_redemptions")
+        .select("id, status, reserved_expires_at")
+        .eq("gateway_order_id", existingOrder.gateway_order_id)
+        .maybeSingle();
+      reservationValid = Boolean(
+        resRow &&
+        resRow.status === "reserved" &&
+        (!resRow.reserved_expires_at || new Date(resRow.reserved_expires_at).getTime() > Date.now()),
+      );
+    }
+
+    if (reservationValid) {
+      const check = await callCashfreeApi(
+        cfConfig,
+        "GET",
+        `/orders/${encodeURIComponent(existingOrder.gateway_order_id)}`,
+      );
+      const cfOrder = isRecord(check.data) ? check.data : null;
+      if (check.ok && cfOrder) {
+        if (cfOrder.order_status === "PAID") {
+          return jsonResponse({
+            error: "This quotation already has a completed payment pending confirmation. Refresh payment status to view receipt.",
+            order_id: existingOrder.gateway_order_id,
+          }, 409, origin);
         }
-        if (pr.client_decision === "pending" || pr.status === "sent") {
-          await adminClient
-            .from("payment_requests")
-            .update({ client_decision: "accepted", status: "accepted" })
-            .eq("id", pr.id);
+        const sessionId = typeof cfOrder.payment_session_id === "string"
+          ? cfOrder.payment_session_id
+          : existingOrder.payment_session_id;
+        if (
+          cfOrder.order_status === "ACTIVE" &&
+          typeof sessionId === "string" &&
+          sessionId.length > 0 &&
+          inrAmountToPaise(cfOrder.order_amount) === payablePaise &&
+          cfOrder.order_currency === "INR"
+        ) {
+          if (!existingOrder.payment_session_id) {
+            await adminClient
+              .from("booking_payments")
+              .update({ payment_session_id: sessionId })
+              .eq("id", existingOrder.id);
+          }
+          if (pr.client_decision === "pending" || pr.status === "sent") {
+            await adminClient
+              .from("payment_requests")
+              .update({ client_decision: "accepted", status: "accepted" })
+              .eq("id", pr.id);
+          }
+          return jsonResponse({
+            order_id: existingOrder.gateway_order_id,
+            cf_order_id: cfOrder.cf_order_id ? String(cfOrder.cf_order_id) : null,
+            payment_session_id: sessionId,
+            cashfree_mode: cfConfig.mode,
+            amount_paise: payablePaise,
+            original_amount_paise: basePayablePaise,
+            discount_paise: discountPaise,
+            coupon_code: couponCode,
+            currency: "INR",
+            payment_request_id: pr.id,
+            request_code: pr.request_code,
+            booking_id: pr.booking.id,
+            booking_code: pr.booking.booking_code,
+            project_title: pr.booking.project_title,
+            payment_type_label: paymentTypeLabel(pr.payment_type, pr.advance_percentage),
+            reused: true,
+          }, 200, origin);
         }
-        return jsonResponse({
-          order_id: existingOrder.gateway_order_id,
-          cf_order_id: cfOrder.cf_order_id ? String(cfOrder.cf_order_id) : null,
-          payment_session_id: sessionId,
-          cashfree_mode: cfConfig.mode,
-          amount_paise: payablePaise,
-          currency: "INR",
-          payment_request_id: pr.id,
-          request_code: pr.request_code,
-          booking_id: pr.booking.id,
-          booking_code: pr.booking.booking_code,
-          project_title: pr.booking.project_title,
-          payment_type_label: paymentTypeLabel(pr.payment_type, pr.advance_percentage),
-          reused: true,
-        }, 200, origin);
       }
     }
   }
 
   const cfOrderIdInput = buildCashfreeOrderId(pr.request_code);
+
+  // Atomically reserve coupon BEFORE calling Cashfree so concurrent tabs cannot oversubscribe usage limits.
+  if (couponCode) {
+    const { data: reserved, error: resErr } = await adminClient.rpc("validate_or_reserve_coupon", {
+      p_coupon_code: couponCode,
+      p_client_id: pr.client_id,
+      p_client_email: customerEmail,
+      p_payment_request_id: pr.id,
+      p_booking_id: pr.booking.id,
+      p_original_payable_paise: basePayablePaise,
+      p_gateway_order_id: cfOrderIdInput,
+      p_reserve: true,
+    });
+    if (resErr || !isRecord(reserved) || reserved.ok !== true) {
+      return jsonResponse({
+        error: isRecord(reserved) && typeof reserved.error === "string"
+          ? reserved.error
+          : "Coupon could not be reserved.",
+      }, 422, origin);
+    }
+  } else {
+    // Release any previous unused coupon reservation if user switched back to full un-discounted checkout
+    await adminClient
+      .from("coupon_redemptions")
+      .update({ status: "released", released_at: new Date().toISOString() })
+      .eq("payment_request_id", pr.id)
+      .eq("status", "reserved");
+  }
+
   const returnBase = PORTAL_URL.replace(/dashboard\.html$/, "payment-status.html");
   const returnUrl = `${returnBase}?booking_id=${encodeURIComponent(pr.booking.id)}&payment_request_id=${encodeURIComponent(pr.id)}&order_id={order_id}&gateway=cashfree`;
   const notifyUrl = `${supabaseUrl.replace(/\/$/, "")}/functions/v1/cashfree-webhook`;
@@ -213,12 +305,16 @@ Deno.serve(async (req: Request): Promise<Response> => {
       return_url: returnUrl,
       notify_url: notifyUrl,
     },
-    order_note: clampNotificationText(`${pr.request_code} - ${pr.booking.project_title}`, 200),
+    order_note: clampNotificationText(
+      couponCode ? `${pr.request_code} (${couponCode}) - ${pr.booking.project_title}` : `${pr.request_code} - ${pr.booking.project_title}`,
+      200,
+    ),
     order_tags: {
       payment_request_id: String(pr.id),
       booking_id: String(pr.booking.id),
       booking_code: String(pr.booking.booking_code),
       request_code: String(pr.request_code),
+      ...(couponCode ? { coupon_code: couponCode } : {}),
     },
   });
 
@@ -228,6 +324,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const cfInternalOrderId = orderData?.cf_order_id ? String(orderData.cf_order_id) : null;
 
   if (!orderResult.ok || !orderId || !paymentSessionId) {
+    if (couponCode) {
+      await adminClient.rpc("release_coupon_redemption", {
+        p_gateway_order_id: cfOrderIdInput,
+        p_next_status: "released",
+      });
+    }
     console.error("create-payment-order: Cashfree order creation failed", {
       status: orderResult.status,
       code: typeof orderData?.code === "string" ? orderData.code : "unknown",
@@ -243,6 +345,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     gateway_order_id: orderId,
     payment_session_id: paymentSessionId,
     amount_paise: payablePaise,
+    original_amount_paise: basePayablePaise,
+    coupon_id: couponId,
+    coupon_code: couponCode,
+    discount_paise: discountPaise,
     total_project_paise: totalProjectPaise,
     remaining_balance_after_paise: remainingBalancePaise,
     currency: "INR",
@@ -253,10 +359,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
       payment_type: pr.payment_type,
       cf_order_id: cfInternalOrderId,
       cashfree_env: cfConfig.env,
+      ...(couponCode ? { coupon_code: couponCode, discount_paise: discountPaise, original_amount_paise: basePayablePaise } : {}),
     },
   });
 
   if (insertPayErr) {
+    if (couponCode) {
+      await adminClient.rpc("release_coupon_redemption", {
+        p_gateway_order_id: orderId,
+        p_next_status: "released",
+      });
+    }
     console.error("create-payment-order: failed to persist order record", { code: insertPayErr.code });
     return jsonResponse({ error: "Could not save payment order. Please try again." }, 500, origin);
   }
@@ -275,6 +388,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     payment_session_id: paymentSessionId,
     cashfree_mode: cfConfig.mode,
     amount_paise: payablePaise,
+    original_amount_paise: basePayablePaise,
+    discount_paise: discountPaise,
+    coupon_code: couponCode,
     currency: "INR",
     payment_request_id: pr.id,
     request_code: pr.request_code,
