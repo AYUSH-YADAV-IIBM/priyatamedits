@@ -41,26 +41,61 @@ export async function requirePortalRole(client, role, errorElement) {
     return null;
   }
 
-  const { data: profile, error: profileError } = await client
-    .from("profiles")
-    .select("id, full_name, email, role, created_at")
-    .eq("id", userData.user.id)
-    .maybeSingle();
-  if (profileError) throw profileError;
-  if (!profile) {
-    throw new Error("Your account profile is unavailable. Please contact support.");
-  }
-  if (profile.role !== role) {
-    if (errorElement) {
-      errorElement.textContent = role === "admin"
-        ? "This page is restricted to verified administrators."
-        : "This account does not have client portal access.";
-      errorElement.hidden = false;
+    const { data: profile, error: profileError } = await client
+      .from("profiles")
+      .select("id, full_name, email, country_code, mobile_number, date_of_birth, avatar_path, role, account_status, block_reason, created_at")
+      .eq("id", userData.user.id)
+      .maybeSingle();
+    if (profileError) throw profileError;
+    if (!profile) {
+      throw new Error("Your account profile is unavailable. Please contact support.");
     }
-    return null;
-  }
+    if (profile.account_status && profile.account_status !== "active") {
+      clearNavProfileCache(userData.user.id);
+      await client.auth.signOut().catch(() => {});
+      const msg = profile.account_status === "deleted"
+        ? "This account has been deleted. Please contact Priyatamkumar84@gmail.com for assistance."
+        : `Your account is currently blocked by studio administration.${profile.block_reason ? ` Reason: ${profile.block_reason}` : ""} Contact Priyatamkumar84@gmail.com for help.`;
+      if (errorElement) {
+        errorElement.textContent = msg;
+        errorElement.hidden = false;
+      }
+      return null;
+    }
 
-  return { user: userData.user, profile };
+    const uploaded = await flushPendingAvatarForUser(client, userData.user, profile.avatar_path);
+    const activeProfile = uploaded?.profile || profile;
+    writeNavProfileCache(userData.user.id, activeProfile);
+
+    if (activeProfile.role !== role) {
+      if (errorElement) {
+        errorElement.textContent = role === "admin"
+          ? "This page is restricted to verified administrators."
+          : "This account does not have client portal access.";
+        errorElement.hidden = false;
+      }
+      return null;
+    }
+
+    return { user: userData.user, profile: activeProfile };
+}
+
+export async function renderAvatarBadge(element, client, profile) {
+  if (!element) return;
+  const initials = computeInitials(profile?.full_name, profile?.email);
+  element.textContent = initials;
+  if (!client || !profile?.avatar_path) return;
+
+  const signedUrl = await getSignedAvatarUrl(client, profile.avatar_path);
+  if (!signedUrl) return;
+  const img = document.createElement("img");
+  img.src = signedUrl;
+  img.alt = "";
+  img.decoding = "async";
+  img.addEventListener("error", () => {
+    element.textContent = initials;
+  });
+  element.replaceChildren(img);
 }
 
 export function escapeHTML(value) {

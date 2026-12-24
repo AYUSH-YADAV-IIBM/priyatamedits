@@ -15,6 +15,7 @@ import {
   paiseToInrAmount,
   paymentTypeLabel,
   readBoundedJson,
+  requireActiveProfile,
   sanitizeCashfreeCustomerName,
   verifyAuthenticatedUser,
 } from "../_shared/booking_helpers.ts";
@@ -58,6 +59,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   const paymentRequestId = body.value.payment_request_id;
   const adminClient = createAdminClient(supabaseUrl, serviceRoleKey);
+  const activeCheck = await requireActiveProfile(adminClient, auth.user.id);
+  if (!activeCheck.ok) {
+    return jsonResponse({ error: activeCheck.error }, activeCheck.status, origin);
+  }
 
   const { data: pr, error: prError } = await adminClient
     .from("payment_requests")

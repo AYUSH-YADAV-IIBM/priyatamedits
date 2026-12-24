@@ -8,16 +8,27 @@ import {
   formatDateTime,
   getPortalClient,
   humanize,
+  renderAvatarBadge,
   requirePortalRole,
   setFeedback,
   showDialog
 } from "./portal-core.js";
+import {
+  clearNavProfileCache,
+  computeInitials,
+  formatAccountStatusLabel,
+} from "./account-utils.js";
 
 const state = {
   client: null,
   user: null,
   profile: null,
   clients: [],
+  userDirectory: [],
+  userStats: null,
+  userPagination: { page: 1, page_size: 20, total_items: 0, total_pages: 1 },
+  userAuditLogs: [],
+  userDirectoryUsingFallback: false,
   bookings: [],
   paymentRequests: [],
   paymentHistory: [],
@@ -33,7 +44,8 @@ const state = {
   notifications: [],
   currentView: "overview",
   messageProjectId: null,
-  activeBookingId: null
+  activeBookingId: null,
+  selectedClientProfileId: null
 };
 
 const pageTitles = {
@@ -41,7 +53,7 @@ const pageTitles = {
   bookings: "Project requests & orders",
   "payment-requests": "Create payment request",
   "payment-history": "Payment history",
-  clients: "Client directory",
+  clients: "Users & client directory",
   projects: "Project management",
   requests: "Service requests",
   revisions: "Revisions & messages",
@@ -172,36 +184,327 @@ function renderOverview() {
     : emptyState("No pending requests. Your inbox is clear.");
 }
 
+function formatClientMobile(client) {
+  if (!client?.mobile_number) return "—";
+  return `${client.country_code || "+91"} ${client.mobile_number}`;
+}
+
+function accountStatusBadge(status) {
+  const clean = String(status || "active").toLowerCase();
+  const label = formatAccountStatusLabel(clean);
+  return `<span class="status-badge status-${escapeHTML(clean)}">${escapeHTML(label)}</span>`;
+}
+
+function buildUserTableAvatar(userRow) {
+  const initials = computeInitials(userRow.full_name, userRow.email);
+  if (userRow.avatar_url) {
+    return `<span class="um-table-avatar"><img src="${escapeHTML(userRow.avatar_url)}" alt=""></span>`;
+  }
+  return `<span class="um-table-avatar">${escapeHTML(initials)}</span>`;
+}
+
+async function callAdminUserAction(payload) {
+  const { data: sessionData } = await state.client.auth.getSession();
+  const token = sessionData?.session?.access_token;
+  if (!token) throw new Error("Administrator session expired. Please sign in again.");
+
+  const { data, error } = await state.client.functions.invoke("admin-user-action", {
+    body: payload,
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  if (error) {
+    let msg = error.message || "User management action failed.";
+    if (error.context) {
+      try {
+        const errBody = await error.context.json();
+        if (errBody?.error) msg = errBody.error;
+      } catch {
+        // Keep fallback
+      }
+    }
+    throw new Error(msg);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+async function loadUserDirectory({ page = state.userPagination?.page || 1, quiet = false } = {}) {
+  const umFeedback = document.getElementById("um-feedback");
+  const umSearchEl = document.getElementById("um-search");
+  const umFilterEl = document.getElementById("um-status-filter");
+  const search = (umSearchEl?.value || document.getElementById("admin-search")?.value || "").trim();
+  const statusFilter = umFilterEl?.value || "";
+
+  if (!quiet && umFeedback) {
+    setFeedback(umFeedback, "Loading user directory…");
+  }
+
+  try {
+    const res = await callAdminUserAction({
+      action: "list_users",
+      page,
+      page_size: 20,
+      search,
+      status_filter: statusFilter
+    });
+    state.userDirectory = Array.isArray(res.users) ? res.users : [];
+    state.userStats = res.stats || null;
+    state.userPagination = res.pagination || { page: 1, page_size: 20, total_items: state.userDirectory.length, total_pages: 1 };
+    state.userAuditLogs = Array.isArray(res.audit_logs) ? res.audit_logs : [];
+    state.userDirectoryUsingFallback = false;
+    if (!quiet && umFeedback) setFeedback(umFeedback, "");
+  } catch (err) {
+    state.userDirectoryUsingFallback = true;
+    const thirtyDaysAgo = Date.now() - 30 * 86400 * 1000;
+    const allCustomers = state.clients;
+    state.userStats = {
+      total_users: allCustomers.length,
+      active_users: allCustomers.filter((u) => (u.account_status || "active") === "active").length,
+      blocked_users: allCustomers.filter((u) => u.account_status === "blocked").length,
+      deleted_users: allCustomers.filter((u) => u.account_status === "deleted").length,
+      new_registrations: allCustomers.filter((u) => new Date(u.created_at).getTime() >= thirtyDaysAgo).length
+    };
+    const filtered = allCustomers.filter((u) => {
+      const status = u.account_status || "active";
+      if (statusFilter && status !== statusFilter) return false;
+      if (!search) return true;
+      const needle = search.toLowerCase();
+      return [u.full_name, u.email, u.mobile_number, formatClientMobile(u)].some((v) =>
+        String(v || "").toLowerCase().includes(needle)
+      );
+    });
+    state.userDirectory = filtered.map((u) => ({
+      ...u,
+      avatar_url: null,
+      booking_count: state.bookings.filter((b) => b.client_id === u.id).length,
+      bookings: state.bookings.filter((b) => b.client_id === u.id)
+    }));
+    state.userPagination = {
+      page: 1,
+      page_size: 20,
+      total_items: filtered.length,
+      total_pages: 1
+    };
+    if (!quiet && umFeedback) {
+      setFeedback(umFeedback, "Showing cached directory view (server user-management Edge Function unavailable from this origin).");
+    }
+  }
+  renderClients();
+}
+
+function computeClientMetricsLocal(clientId) {
+  const userBookings = state.bookings.filter((b) => b.client_id === clientId);
+  const userRequests = state.requests.filter((r) => r.client_id === clientId);
+  const userProjects = state.projects.filter((p) => p.client_id === clientId);
+  const userPayments = state.paymentHistory.filter((p) => p.client_id === clientId);
+
+  const unlinkedBookings = userBookings.filter((b) => !b.service_request_id);
+  const totalRequests = userRequests.length + unlinkedBookings.length;
+  const pendingRequests =
+    userRequests.filter((r) => ["pending", "accepted"].includes(String(r.status || ""))).length +
+    unlinkedBookings.filter((b) =>
+      ["quote_pending", "payment_requested", "failed"].includes(String(b.payment_status || "")) &&
+      !["cancelled", "refunded"].includes(String(b.order_status || ""))
+    ).length;
+  const totalProjects = userProjects.length;
+  const completedProjects = userProjects.filter((p) => p.status === "completed").length;
+  const activeProjects = userProjects.filter((p) =>
+    ["planned", "in_progress", "review"].includes(String(p.status || ""))
+  ).length;
+
+  let totalPaidPaise = 0;
+  for (const pay of userPayments) {
+    if (pay.status === "captured" || pay.status === "partially_refunded") {
+      const refunded = pay.raw_metadata && Number.isFinite(Number(pay.raw_metadata.refunded_paise))
+        ? Math.max(0, Math.round(Number(pay.raw_metadata.refunded_paise)))
+        : 0;
+      totalPaidPaise += Math.max(0, Number(pay.amount_paise || 0) - refunded);
+    }
+  }
+  if (totalPaidPaise === 0 && userBookings.length) {
+    totalPaidPaise = userBookings.reduce((acc, b) => acc + Math.max(0, Number(b.amount_paid_paise || 0)), 0);
+  }
+
+  const recentActivity = [
+    ...userBookings.map((b) => ({
+      type: "booking",
+      label: `Booking ${b.booking_code} · ${b.project_title}`,
+      status: b.payment_status,
+      at: b.created_at
+    })),
+    ...userRequests.map((r) => ({
+      type: "service_request",
+      label: `Request · ${r.service_type}`,
+      status: r.status,
+      at: r.created_at
+    })),
+    ...userProjects.map((p) => ({
+      type: "project",
+      label: `Project · ${p.title}`,
+      status: p.status,
+      at: p.created_at
+    })),
+    ...userPayments
+      .filter((p) => p.status === "captured" || p.status === "partially_refunded")
+      .map((p) => ({
+        type: "payment",
+        label: `Payment ${formatInrPaise(p.amount_paise)}`,
+        status: p.status,
+        at: p.created_at
+      }))
+  ]
+    .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
+    .slice(0, 8);
+
+  return {
+    total_requests: totalRequests,
+    pending_requests: pendingRequests,
+    total_projects: totalProjects,
+    active_projects: activeProjects,
+    completed_projects: completedProjects,
+    total_paid_paise: totalPaidPaise,
+    recent_activity: recentActivity
+  };
+}
+
 function renderClients() {
-  const rows = state.clients.filter((client) => matchesSearch(client.full_name, client.email));
+  const umSearch = (document.getElementById("um-search")?.value || "").trim().toLowerCase();
+  const umStatusFilter = document.getElementById("um-status-filter")?.value || "";
+  const sourceList = state.userDirectory.length || state.userStats
+    ? state.userDirectory
+    : state.clients;
+
+  const stats = state.userStats || {
+    total_users: state.clients.length,
+    active_users: state.clients.filter((u) => (u.account_status || "active") === "active").length,
+    blocked_users: state.clients.filter((u) => u.account_status === "blocked").length,
+    new_registrations: state.clients.filter((u) => Date.now() - new Date(u.created_at).getTime() <= 30 * 86400 * 1000).length
+  };
+
+  const setStatText = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val ?? "—");
+  };
+  setStatText("um-total-users", stats.total_users);
+  setStatText("um-active-users", stats.active_users);
+  setStatText("um-blocked-users", stats.blocked_users);
+  setStatText("um-new-users", stats.new_registrations);
+
+  const rows = sourceList.filter((client) => {
+    const status = client.account_status || "active";
+    if (umStatusFilter && status !== umStatusFilter) return false;
+    if (umSearch) {
+      const hay = [client.full_name, client.email, client.mobile_number, formatClientMobile(client)]
+        .some((v) => String(v || "").toLowerCase().includes(umSearch));
+      if (!hay) return false;
+    }
+    return matchesSearch(client.full_name, client.email, client.mobile_number, formatClientMobile(client));
+  });
+
   document.getElementById("clients-table").innerHTML = rows.length
     ? rows.map((client) => {
-      const projects = state.projects.filter((project) => project.client_id === client.id).length;
-      const requests = state.requests.filter((request) =>
-        request.client_id === client.id &&
-        ["pending", "accepted", "in_progress"].includes(request.status)
-      ).length;
-      return `<tr><td><strong>${escapeHTML(client.full_name || "Client")}</strong></td><td>${escapeHTML(client.email || "—")}</td><td>${escapeHTML(formatDate(client.created_at))}</td><td>${projects}</td><td>${requests}</td><td><button class="text-button" type="button" data-action="view-client" data-id="${escapeHTML(client.id)}">View profile</button></td></tr>`;
+      const status = client.account_status || "active";
+      const isSelf = client.id === state.user?.id;
+      const isAdminRow = client.role === "admin";
+      const canModerate = !isSelf && !isAdminRow && status !== "deleted";
+      const metrics = client.profile_stats || computeClientMetricsLocal(client.id);
+
+      const blockBtn = canModerate
+        ? (status === "blocked"
+          ? `<button class="text-button" type="button" data-action="unblock-user" data-id="${escapeHTML(client.id)}">Unblock</button>`
+          : `<button class="text-button" type="button" data-action="block-user" data-id="${escapeHTML(client.id)}">Block</button>`)
+        : "";
+      const deleteBtn = canModerate
+        ? `<button class="text-button text-button-danger" type="button" data-action="delete-user" data-id="${escapeHTML(client.id)}">Delete</button>`
+        : "";
+
+      return `<tr>
+        <td>
+          <div class="um-user-cell">
+            ${buildUserTableAvatar(client)}
+            <div>
+              <strong>${escapeHTML(client.full_name || "User")}</strong>
+              <small class="table-subtext">${escapeHTML(humanize(client.role || "customer"))}</small>
+            </div>
+          </div>
+        </td>
+        <td>${escapeHTML(client.email || "—")}</td>
+        <td>${escapeHTML(formatClientMobile(client))}</td>
+        <td>
+          <strong>${metrics.total_requests} req · ${metrics.total_projects} proj</strong>
+          <small class="table-subtext">${escapeHTML(formatInrPaise(metrics.total_paid_paise, "INR 0.00"))} paid</small>
+        </td>
+        <td>${escapeHTML(formatDate(client.created_at))}</td>
+        <td>${accountStatusBadge(status)}</td>
+        <td class="table-actions">
+          <button class="text-button" type="button" data-action="view-client" data-id="${escapeHTML(client.id)}">View</button>
+          ${blockBtn}
+          ${deleteBtn}
+        </td>
+      </tr>`;
     }).join("")
-    : noRows("No client profiles match this search.", 6);
+    : noRows("No user profiles match this filter.", 7);
+
+  const page = state.userPagination?.page || 1;
+  const totalPages = state.userPagination?.total_pages || 1;
+  const pageInfo = document.getElementById("um-page-info");
+  const prevBtn = document.getElementById("um-prev-page");
+  const nextBtn = document.getElementById("um-next-page");
+  if (pageInfo) pageInfo.textContent = `Page ${page} of ${totalPages}`;
+  if (prevBtn) prevBtn.disabled = page <= 1;
+  if (nextBtn) nextBtn.disabled = page >= totalPages;
+
+  const auditEl = document.getElementById("um-audit-list");
+  if (auditEl) {
+    auditEl.innerHTML = state.userAuditLogs.length
+      ? state.userAuditLogs.slice(0, 15).map((log) => {
+        const snapshot = log.target_snapshot || {};
+        const label = snapshot.email || snapshot.full_name || log.target_user_id || "User";
+        return `<article class="stack-item">
+          <div class="stack-item-title">
+            <span>${escapeHTML(humanize(log.action))} · ${escapeHTML(label)}</span>
+            <small>${escapeHTML(formatDateTime(log.created_at))}</small>
+          </div>
+          ${log.reason ? `<p>${escapeHTML(log.reason)}</p>` : ""}
+        </article>`;
+      }).join("")
+      : emptyState("Account moderation actions will be recorded here once deployed.");
+  }
 }
 
 function renderProjects() {
   const statusFilter = document.getElementById("project-status-filter").value;
   const rows = state.projects.filter((project) => {
     const owner = clientById(project.client_id);
+    const linkedBooking = state.bookings.find((b) =>
+      b.project_id === project.id || (project.source_booking_id && b.id === project.source_booking_id)
+    );
     return (!statusFilter || project.status === statusFilter) &&
-      matchesSearch(project.title, project.description, owner?.full_name, owner?.email);
+      matchesSearch(
+        project.title,
+        project.description,
+        project.service_type,
+        linkedBooking?.booking_code,
+        owner?.full_name,
+        owner?.email
+      );
   });
   document.getElementById("projects-table").innerHTML = rows.length
     ? rows.map((project) => {
       const owner = clientById(project.client_id);
       const progress = Number(project.progress) || 0;
-      const linkedBooking = state.bookings.find((b) => b.project_id === project.id);
+      const linkedBooking = state.bookings.find((b) =>
+        b.project_id === project.id || (project.source_booking_id && b.id === project.source_booking_id)
+      );
+      const serviceLabel = project.service_type || linkedBooking?.service_type || "";
+      const bookingBadge = linkedBooking
+        ? `${escapeHTML(linkedBooking.booking_code)} · ${escapeHTML(humanize(linkedBooking.payment_status))}`
+        : "";
+      const subParts = [serviceLabel, bookingBadge, project.description || ""].filter(Boolean);
       const quoteBtn = linkedBooking
         ? `<button class="text-button" type="button" data-action="quote-booking" data-id="${escapeHTML(linkedBooking.id)}">Send Quote</button>`
         : `<button class="text-button" type="button" data-action="quote-project" data-id="${escapeHTML(project.id)}">Create Quote</button>`;
-      return `<tr><td><strong>${escapeHTML(project.title)}</strong><small class="table-subtext">${escapeHTML(project.description || "")}</small></td><td>${escapeHTML(owner?.full_name || owner?.email || "Client")}</td><td>${statusBadge(project.status)}</td><td><span>${progress}%</span><div class="mini-progress"><span style="width:${progress}%"></span></div></td><td>${escapeHTML(formatDate(project.due_date))}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-project" data-id="${escapeHTML(project.id)}">Edit</button><button class="text-button" type="button" data-action="manage-files" data-id="${escapeHTML(project.id)}">Files</button>${quoteBtn}</td></tr>`;
+      return `<tr><td><strong>${escapeHTML(project.title)}</strong><small class="table-subtext">${subParts.map((s) => escapeHTML(s)).join(" · ")}</small></td><td>${escapeHTML(owner?.full_name || owner?.email || "Client")}</td><td>${statusBadge(project.status)}</td><td><span>${progress}%</span><div class="mini-progress"><span style="width:${progress}%"></span></div></td><td>${escapeHTML(formatDate(project.due_date))}</td><td class="table-actions"><button class="text-button" type="button" data-action="edit-project" data-id="${escapeHTML(project.id)}">Edit</button><button class="text-button" type="button" data-action="manage-files" data-id="${escapeHTML(project.id)}">Files</button>${quoteBtn}</td></tr>`;
     }).join("")
     : noRows("No projects match these filters.", 6);
 }
@@ -1054,15 +1357,42 @@ function renderAll() {
   renderBroadcastTargets();
 }
 
-async function loadData() {
-  const results = await Promise.all([
-    state.client.from("profiles")
+async function loadProfileRowsWithSchemaFallback() {
+  const fullSelect = "id, full_name, email, country_code, mobile_number, date_of_birth, avatar_path, role, account_status, blocked_at, block_reason, deleted_at, deletion_reason, created_at, updated_at";
+  const primary = await state.client.from("profiles")
+    .select(fullSelect)
+    .eq("role", "customer")
+    .order("created_at", { ascending: false });
+  if (!primary.error) return primary;
+
+  if (["42703", "PGRST204"].includes(primary.error.code)) {
+    return state.client.from("profiles")
       .select("id, full_name, email, role, created_at")
       .eq("role", "customer")
-      .order("created_at", { ascending: false }),
-    state.client.from("projects")
+      .order("created_at", { ascending: false });
+  }
+  return primary;
+}
+
+async function loadProjectRowsWithSchemaFallback() {
+  const fullSelect = "id, client_id, title, description, service_type, status, progress, due_date, source_service_request_id, source_booking_id, source_payment_request_id, created_at, updated_at";
+  const primary = await state.client.from("projects")
+    .select(fullSelect)
+    .order("created_at", { ascending: false });
+  if (!primary.error) return primary;
+
+  if (["42703", "PGRST204"].includes(primary.error.code)) {
+    return state.client.from("projects")
       .select("id, client_id, title, description, status, progress, due_date, created_at, updated_at")
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false });
+  }
+  return primary;
+}
+
+async function loadData() {
+  const results = await Promise.all([
+    loadProfileRowsWithSchemaFallback(),
+    loadProjectRowsWithSchemaFallback(),
     state.client.from("service_requests")
       .select("id, client_id, project_id, service_type, brief, status, created_at, updated_at")
       .order("created_at", { ascending: false })
@@ -1141,10 +1471,14 @@ async function loadData() {
   }
 
   renderAll();
+  void loadUserDirectory({ page: state.userPagination?.page || 1, quiet: true });
 }
 
 function switchView(viewName) {
   if (!pageTitles[viewName]) return;
+  if (viewName === "clients") {
+    void loadUserDirectory({ page: state.userPagination?.page || 1, quiet: true });
+  }
   state.currentView = viewName;
   document.getElementById("admin-page-title").textContent = `${pageTitles[viewName]}.`;
   document.querySelectorAll('[id^="admin-view-"]').forEach((view) => {
@@ -1535,6 +1869,23 @@ async function saveBookingUpdate(event) {
     submit.disabled = false;
     setFeedback(feedback, updErr?.message || noteErr?.message || "Could not update order.", "error");
     return;
+  }
+
+  if (booking.project_id) {
+    const mappedProjectStatus = orderStatus === "completed"
+      ? "completed"
+      : (orderStatus === "review" || orderStatus === "revision_requested"
+        ? "review"
+        : (orderStatus === "in_progress" || orderStatus === "order_confirmed"
+          ? "in_progress"
+          : null));
+    const projUpdates = {};
+    if (mappedProjectStatus) projUpdates.status = mappedProjectStatus;
+    if (mappedProjectStatus === "completed") projUpdates.progress = 100;
+    if (deliveryDate) projUpdates.due_date = deliveryDate;
+    if (Object.keys(projUpdates).length > 0) {
+      await state.client.from("projects").update(projUpdates).eq("id", booking.project_id);
+    }
   }
 
   if (sendEmail) {
@@ -1944,14 +2295,126 @@ async function updateRequestStatus(id) {
   await loadData();
 }
 
+function resolveDirectoryUser(id) {
+  return state.userDirectory.find((u) => u.id === id) || clientById(id);
+}
+
 function openClientProfile(id) {
-  const client = clientById(id);
+  const client = resolveDirectoryUser(id);
   if (!client) return;
+  state.selectedClientProfileId = client.id;
+  const status = client.account_status || "active";
+
   document.getElementById("client-profile-title").textContent = client.full_name || "Client profile";
   document.getElementById("client-profile-name").textContent = client.full_name || "Not provided";
   document.getElementById("client-profile-email").textContent = client.email || "Not provided";
+  const mobileEl = document.getElementById("client-profile-mobile");
+  if (mobileEl) mobileEl.textContent = formatClientMobile(client);
+  const dobEl = document.getElementById("client-profile-dob");
+  if (dobEl) {
+    dobEl.textContent = client.date_of_birth
+      ? formatDate(client.date_of_birth, { year: "numeric", month: "long", day: "numeric" })
+      : "Not provided";
+  }
   document.getElementById("client-profile-role").textContent = humanize(client.role);
+  const statusEl = document.getElementById("client-profile-status");
+  if (statusEl) statusEl.textContent = formatAccountStatusLabel(status);
+  const statusBadgeEl = document.getElementById("client-profile-status-badge");
+  if (statusBadgeEl) statusBadgeEl.innerHTML = accountStatusBadge(status);
   document.getElementById("client-profile-created").textContent = formatDate(client.created_at);
+
+  const noteRow = document.getElementById("client-profile-note-row");
+  const noteEl = document.getElementById("client-profile-note");
+  const moderationNote = client.deletion_reason || client.block_reason || "";
+  if (noteRow && noteEl) {
+    noteEl.textContent = moderationNote || "—";
+    noteRow.hidden = !moderationNote;
+  }
+
+  const avatarBox = document.getElementById("client-profile-avatar");
+  if (avatarBox) {
+    const initials = computeInitials(client.full_name, client.email);
+    if (client.avatar_url) {
+      avatarBox.innerHTML = `<img src="${escapeHTML(client.avatar_url)}" alt="">`;
+    } else if (client.avatar_path) {
+      void renderAvatarBadge(avatarBox, state.client, client);
+    } else {
+      avatarBox.textContent = initials;
+    }
+  }
+
+  const canModerate = client.id !== state.user?.id && client.role !== "admin" && status !== "deleted";
+  const actionsWrap = document.getElementById("client-profile-actions");
+  const blockBtn = document.getElementById("client-profile-block-btn");
+  const deleteBtn = document.getElementById("client-profile-delete-btn");
+  if (actionsWrap) actionsWrap.hidden = !canModerate;
+  if (blockBtn) {
+    blockBtn.textContent = status === "blocked" ? "Unblock User" : "Block User";
+    blockBtn.dataset.mode = status === "blocked" ? "unblock_user" : "block_user";
+    blockBtn.dataset.id = client.id;
+  }
+  if (deleteBtn) {
+    deleteBtn.dataset.id = client.id;
+  }
+
+  const localMetrics = computeClientMetricsLocal(client.id);
+  const metrics = client.profile_stats
+    ? {
+      total_requests: Math.max(client.profile_stats.total_requests || 0, localMetrics.total_requests),
+      pending_requests: client.profile_stats.pending_requests ?? localMetrics.pending_requests,
+      total_projects: Math.max(client.profile_stats.total_projects || 0, localMetrics.total_projects),
+      active_projects: client.profile_stats.active_projects ?? localMetrics.active_projects,
+      completed_projects: client.profile_stats.completed_projects ?? localMetrics.completed_projects,
+      total_paid_paise: Math.max(client.profile_stats.total_paid_paise || 0, localMetrics.total_paid_paise),
+      recent_activity: Array.isArray(client.recent_activity) && client.recent_activity.length
+        ? client.recent_activity
+        : localMetrics.recent_activity
+    }
+    : localMetrics;
+
+  const setStat = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(val);
+  };
+  setStat("cp-stat-total-requests", metrics.total_requests);
+  setStat("cp-stat-pending-requests", metrics.pending_requests);
+  setStat("cp-stat-total-projects", metrics.total_projects);
+  setStat("cp-stat-active-projects", metrics.active_projects);
+  setStat("cp-stat-completed-projects", metrics.completed_projects);
+  setStat("cp-stat-total-payments", formatInrPaise(metrics.total_paid_paise, "INR 0.00"));
+
+  const activityEl = document.getElementById("client-profile-activity");
+  if (activityEl) {
+    activityEl.innerHTML = metrics.recent_activity.length
+      ? metrics.recent_activity.map((item) => `
+        <article class="stack-item">
+          <div class="stack-item-title">
+            <span>${escapeHTML(item.label)}</span>
+            ${statusBadge(item.status || "active")}
+          </div>
+          <small>${escapeHTML(formatDateTime(item.at))}</small>
+        </article>`).join("")
+      : emptyState("No recorded activity for this client yet.");
+  }
+
+  const userBookings = Array.isArray(client.bookings) && client.bookings.length
+    ? client.bookings
+    : state.bookings.filter((b) => b.client_id === client.id);
+  const bookingsEl = document.getElementById("client-profile-bookings");
+  if (bookingsEl) {
+    bookingsEl.innerHTML = userBookings.length
+      ? userBookings.map((b) => `
+        <article class="stack-item">
+          <div class="stack-item-title">
+            <span>${escapeHTML(b.project_title || b.service_type || "Booking")}</span>
+            ${statusBadge(b.payment_status || b.order_status || "pending")}
+          </div>
+          <p>${escapeHTML(b.booking_code || "")} · ${escapeHTML(b.service_type || "")}</p>
+          <small>Quoted: ${escapeHTML(formatInrPaise(b.total_quoted_paise))} · Paid: ${escapeHTML(formatInrPaise(b.amount_paid_paise))} · ${escapeHTML(formatDate(b.created_at))}</small>
+        </article>`).join("")
+      : emptyState("No bookings submitted by this user.");
+  }
+
   const projects = state.projects.filter((project) => project.client_id === client.id);
   document.getElementById("client-profile-projects").innerHTML = projects.length
     ? projects.map((project) => {
@@ -1966,6 +2429,100 @@ function openClientProfile(id) {
     }).join("")
     : emptyState("No projects assigned yet.");
   showDialog(document.getElementById("client-profile-dialog"));
+}
+
+function openUserBlockDialog(userId, mode) {
+  const userRow = resolveDirectoryUser(userId);
+  if (!userRow) return;
+  const isUnblock = mode === "unblock_user";
+  document.getElementById("user-block-target-id").value = userRow.id;
+  document.getElementById("user-block-mode").value = isUnblock ? "unblock_user" : "block_user";
+  document.getElementById("user-block-dialog-title").textContent = isUnblock ? "Unblock User Account" : "Block User Account";
+  document.getElementById("user-block-summary").textContent = isUnblock
+    ? `Restore active website, booking, payment, and portal access for ${userRow.full_name || userRow.email || "this user"}?`
+    : `Block ${userRow.full_name || userRow.email || "this user"} from logging in, creating bookings, or making payments? Their existing bookings and payment history remain safely preserved.`;
+  document.getElementById("user-block-submit-btn").textContent = isUnblock ? "Unblock User" : "Block User";
+  document.getElementById("user-block-reason").value = "";
+  setFeedback(document.getElementById("user-block-feedback"), "");
+  showDialog(document.getElementById("user-block-dialog"));
+}
+
+function openUserDeleteDialog(userId) {
+  const userRow = resolveDirectoryUser(userId);
+  if (!userRow) return;
+  document.getElementById("user-delete-target-id").value = userRow.id;
+  document.getElementById("user-delete-summary").textContent =
+    `Target account: ${userRow.full_name || "User"} (${userRow.email || userRow.id}). Zero-history spam/unused accounts are permanently deleted from Auth & profiles; accounts with bookings or payments are PII-anonymized and permanently locked to protect accounting history.`;
+  document.getElementById("user-delete-reason").value = "";
+  document.getElementById("user-delete-confirm").checked = false;
+  setFeedback(document.getElementById("user-delete-feedback"), "");
+  showDialog(document.getElementById("user-delete-dialog"));
+}
+
+async function submitUserBlockForm(event) {
+  event.preventDefault();
+  const targetUserId = document.getElementById("user-block-target-id").value;
+  const actionMode = document.getElementById("user-block-mode").value;
+  const reason = document.getElementById("user-block-reason").value.trim();
+  const feedback = document.getElementById("user-block-feedback");
+  const submitBtn = document.getElementById("user-block-submit-btn");
+
+  submitBtn.disabled = true;
+  setFeedback(feedback, "Applying account status update…");
+  try {
+    await callAdminUserAction({
+      action: actionMode,
+      target_user_id: targetUserId,
+      reason
+    });
+    closeDialog(document.getElementById("user-block-dialog"));
+    closeDialog(document.getElementById("client-profile-dialog"));
+    showNotice(actionMode === "unblock_user" ? "User account unblocked." : "User account blocked.");
+    await loadData();
+    await loadUserDirectory({ page: state.userPagination?.page || 1 });
+  } catch (err) {
+    setFeedback(feedback, err?.message || "Could not update user status.", "error");
+  } finally {
+    submitBtn.disabled = false;
+  }
+}
+
+async function submitUserDeleteForm(event) {
+  event.preventDefault();
+  const targetUserId = document.getElementById("user-delete-target-id").value;
+  const reason = document.getElementById("user-delete-reason").value.trim();
+  const confirmed = document.getElementById("user-delete-confirm").checked;
+  const feedback = document.getElementById("user-delete-feedback");
+  const submitBtn = document.getElementById("user-delete-submit-btn");
+
+  if (!confirmed) {
+    setFeedback(feedback, "Please confirm the permanent action checkbox before proceeding.", "error");
+    return;
+  }
+
+  submitBtn.disabled = true;
+  setFeedback(feedback, "Processing server-side account deletion…");
+  try {
+    const res = await callAdminUserAction({
+      action: "delete_user",
+      target_user_id: targetUserId,
+      reason,
+      confirmed: true
+    });
+    closeDialog(document.getElementById("user-delete-dialog"));
+    closeDialog(document.getElementById("client-profile-dialog"));
+    showNotice(
+      res.mode === "hard_deleted"
+        ? "Zero-history account permanently deleted."
+        : "User personal information anonymized and login permanently locked (financial history preserved)."
+    );
+    await loadData();
+    await loadUserDirectory({ page: 1 });
+  } catch (err) {
+    setFeedback(feedback, err?.message || "Could not complete user deletion.", "error");
+  } finally {
+    submitBtn.disabled = false;
+  }
 }
 
 function openRevisionDialog(id) {
@@ -3102,6 +3659,9 @@ function bindActions() {
       "resend-receipt": () => resendPaymentReceipt(button),
       "delete-booking-deliverable": () => deleteBookingDeliverable(button),
       "view-client": () => openClientProfile(id),
+      "block-user": () => openUserBlockDialog(id, "block_user"),
+      "unblock-user": () => openUserBlockDialog(id, "unblock_user"),
+      "delete-user": () => openUserDeleteDialog(id),
       "edit-project": () => openProjectDialog(projectById(id)),
       "manage-files": () => openDeliverablesDialog(id),
       "save-request-status": () => updateRequestStatus(id),
@@ -3131,6 +3691,37 @@ function bindActions() {
     renderFeedbackModeration();
   });
   document.getElementById("feedback-status-filter")?.addEventListener("change", renderFeedbackModeration);
+  document.getElementById("um-search")?.addEventListener("input", () => {
+    void loadUserDirectory({ page: 1, quiet: true });
+  });
+  document.getElementById("um-status-filter")?.addEventListener("change", () => {
+    void loadUserDirectory({ page: 1, quiet: true });
+  });
+  document.getElementById("um-refresh-btn")?.addEventListener("click", () => {
+    void loadUserDirectory({ page: state.userPagination?.page || 1 });
+  });
+  document.getElementById("um-prev-page")?.addEventListener("click", () => {
+    const prev = Math.max(1, (state.userPagination?.page || 1) - 1);
+    void loadUserDirectory({ page: prev });
+  });
+  document.getElementById("um-next-page")?.addEventListener("click", () => {
+    const next = Math.min(state.userPagination?.total_pages || 1, (state.userPagination?.page || 1) + 1);
+    void loadUserDirectory({ page: next });
+  });
+  document.getElementById("client-profile-block-btn")?.addEventListener("click", (event) => {
+    const btn = event.currentTarget;
+    if (btn.dataset.id) openUserBlockDialog(btn.dataset.id, btn.dataset.mode || "block_user");
+  });
+  document.getElementById("client-profile-delete-btn")?.addEventListener("click", (event) => {
+    const btn = event.currentTarget;
+    if (btn.dataset.id) openUserDeleteDialog(btn.dataset.id);
+  });
+  document.getElementById("user-block-form")?.addEventListener("submit", (event) => {
+    void submitUserBlockForm(event).catch(reportError);
+  });
+  document.getElementById("user-delete-form")?.addEventListener("submit", (event) => {
+    void submitUserDeleteForm(event).catch(reportError);
+  });
   document.getElementById("booking-payment-filter")?.addEventListener("change", renderBookings);
   document.getElementById("booking-order-filter")?.addEventListener("change", renderBookings);
   document.getElementById("payment-history-status-filter")?.addEventListener("change", renderPaymentHistory);
@@ -3272,6 +3863,7 @@ async function start() {
   document.getElementById("admin-signout").addEventListener("click", (event) => {
     const button = event.currentTarget;
     button.disabled = true;
+    clearNavProfileCache();
     void state.client.auth.signOut().then(({ error }) => {
       if (error) throw error;
       window.location.replace("login.html");
@@ -3290,7 +3882,7 @@ async function start() {
   const name = state.profile.full_name || "Administrator";
   document.getElementById("admin-name").textContent = name;
   document.getElementById("admin-email").textContent = state.profile.email || state.user.email || "";
-  document.getElementById("admin-avatar").textContent = name.slice(0, 1).toUpperCase();
+  void renderAvatarBadge(document.getElementById("admin-avatar"), state.client, state.profile);
   document.getElementById("settings-name").textContent = state.profile.full_name || "Not provided";
   document.getElementById("settings-email").textContent = state.profile.email || state.user.email || "Not provided";
   document.getElementById("settings-role").textContent = humanize(state.profile.role);

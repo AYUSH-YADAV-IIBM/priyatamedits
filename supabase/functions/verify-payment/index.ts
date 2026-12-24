@@ -9,6 +9,7 @@ import {
   jsonResponse,
   readBoundedJson,
   recalculateBookingPaymentTotals,
+  requireActiveProfile,
   sendAutomaticPaymentReceipt,
   verifyAuthenticatedUser,
 } from "../_shared/booking_helpers.ts";
@@ -68,6 +69,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const adminClient = createAdminClient(supabaseUrl, serviceRoleKey);
+  const activeCheck = await requireActiveProfile(adminClient, auth.user.id);
+  if (!activeCheck.ok) {
+    return jsonResponse({ error: activeCheck.error }, activeCheck.status, origin);
+  }
 
   let payRowQuery = adminClient
     .from("booking_payments")
@@ -95,12 +100,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // Idempotent return if this payment was already verified and captured.
   if (paymentRow.status === "captured" && paymentRow.gateway_payment_id) {
-    const totals = await recalculateBookingPaymentTotals(adminClient, pr.booking.id, pr.total_project_paise);
+    const totals = await recalculateBookingPaymentTotals(adminClient, pr.booking.id, pr.total_project_paise, pr.id);
     return jsonResponse({
       verified: true,
       payment_status: totals.paymentStatus,
       order_status: totals.orderStatus,
       booking_code: pr.booking.booking_code,
+      project_id: totals.projectId,
       request_code: pr.request_code,
       payment_id: paymentRow.gateway_payment_id,
       order_id: orderId,
@@ -251,7 +257,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     })
     .eq("id", paymentRow.id);
 
-  const totals = await recalculateBookingPaymentTotals(adminClient, pr.booking.id, pr.total_project_paise);
+  const totals = await recalculateBookingPaymentTotals(adminClient, pr.booking.id, pr.total_project_paise, pr.id);
 
   await adminClient
     .from("booking_payments")

@@ -1,4 +1,18 @@
 import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+import {
+  bindPasswordToggles,
+  clearNavProfileCache,
+  computeInitials,
+  flushPendingAvatarForUser,
+  getTodayIsoDate,
+  normalizeMobileNumber,
+  stagePendingAvatar,
+  uploadUserAvatar,
+  validateAvatarFile,
+  validateCountryCode,
+  validateDateOfBirth,
+  writeNavProfileCache,
+} from "./account-utils.js";
 
 const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
 const SITE_URL = "https://priyatamedits.in";
@@ -72,9 +86,82 @@ const loginEmail = document.getElementById("login-email");
 const signupEmail = document.getElementById("signup-email");
 const resetEmail = document.getElementById("reset-email");
 const signupName = document.getElementById("signup-name");
+const signupCountryCode = document.getElementById("signup-country-code");
+const signupMobile = document.getElementById("signup-mobile");
+const signupDob = document.getElementById("signup-dob");
+const signupPassword = document.getElementById("signup-password");
+const signupConfirmPassword = document.getElementById("signup-confirm-password");
+const signupAvatarInput = document.getElementById("signup-avatar");
+const signupAvatarImg = document.getElementById("signup-avatar-img");
+const signupAvatarInitials = document.getElementById("signup-avatar-initials");
+const signupAvatarClear = document.getElementById("signup-avatar-clear");
 const recoveryHash = new URLSearchParams(window.location.hash.slice(1));
 let isRecoveryFlow = recoveryHash.get("type") === "recovery";
 let passwordLoginPending = false;
+let selectedSignupAvatarFile = null;
+let selectedSignupAvatarObjectUrl = null;
+
+function clearSelectedSignupAvatar() {
+  selectedSignupAvatarFile = null;
+  if (selectedSignupAvatarObjectUrl) {
+    URL.revokeObjectURL(selectedSignupAvatarObjectUrl);
+    selectedSignupAvatarObjectUrl = null;
+  }
+  if (signupAvatarInput) signupAvatarInput.value = "";
+  if (signupAvatarImg) {
+    signupAvatarImg.hidden = true;
+    signupAvatarImg.removeAttribute("src");
+  }
+  if (signupAvatarInitials) signupAvatarInitials.hidden = false;
+  if (signupAvatarClear) signupAvatarClear.hidden = true;
+}
+
+function updateSignupAvatarPreviewInitials() {
+  if (!signupAvatarInitials) return;
+  signupAvatarInitials.textContent = computeInitials(
+    signupName?.value,
+    signupEmail?.value
+  );
+}
+
+async function verifyActiveAccountOrSignOut(user) {
+  if (!user?.id) return { ok: false, reason: "Session could not be verified." };
+  const { data: profile, error } = await supabase
+    .from("profiles")
+    .select("id, full_name, email, country_code, mobile_number, date_of_birth, avatar_path, role, account_status, block_reason")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (error || !profile) {
+    return { ok: true, profile: null };
+  }
+
+  if (profile.account_status === "blocked") {
+    clearNavProfileCache(user.id);
+    await supabase.auth.signOut().catch(() => {});
+    const reasonText = profile.block_reason
+      ? ` Reason: ${profile.block_reason}`
+      : "";
+    return {
+      ok: false,
+      reason: `Your account has been blocked by studio administration.${reasonText} Contact Priyatamkumar84@gmail.com for assistance.`,
+    };
+  }
+
+  if (profile.account_status === "deleted") {
+    clearNavProfileCache(user.id);
+    await supabase.auth.signOut().catch(() => {});
+    return {
+      ok: false,
+      reason: "This account is no longer active. Please contact Priyatamkumar84@gmail.com if you need help.",
+    };
+  }
+
+  const uploaded = await flushPendingAvatarForUser(supabase, user, profile.avatar_path);
+  const resolvedProfile = uploaded?.profile || profile;
+  writeNavProfileCache(user.id, resolvedProfile);
+  return { ok: true, profile: resolvedProfile };
+}
 
 function setLoginNotificationIntent() {
   try {
@@ -211,7 +298,51 @@ function setScreen(screen) {
 }
 
 if (forms.login) {
+  bindPasswordToggles(document);
   syncReturnTargetFromLocation();
+
+  if (signupDob) {
+    signupDob.max = getTodayIsoDate();
+  }
+  const initialTab = new URLSearchParams(window.location.search).get("screen") ||
+    new URLSearchParams(window.location.search).get("tab");
+  if (initialTab === "signup" && !isRecoveryFlow) {
+    setScreen("signup");
+  }
+
+  signupName?.addEventListener("input", updateSignupAvatarPreviewInitials);
+  signupEmail?.addEventListener("input", updateSignupAvatarPreviewInitials);
+
+  signupAvatarInput?.addEventListener("change", () => {
+    const file = signupAvatarInput.files?.[0];
+    if (!file) {
+      clearSelectedSignupAvatar();
+      return;
+    }
+    const check = validateAvatarFile(file);
+    if (!check.ok) {
+      clearSelectedSignupAvatar();
+      showMessage(check.error, "error");
+      return;
+    }
+    if (selectedSignupAvatarObjectUrl) {
+      URL.revokeObjectURL(selectedSignupAvatarObjectUrl);
+    }
+    selectedSignupAvatarObjectUrl = URL.createObjectURL(file);
+    selectedSignupAvatarFile = file;
+    if (signupAvatarImg) {
+      signupAvatarImg.src = selectedSignupAvatarObjectUrl;
+      signupAvatarImg.hidden = false;
+    }
+    if (signupAvatarInitials) signupAvatarInitials.hidden = true;
+    if (signupAvatarClear) signupAvatarClear.hidden = false;
+    if (authMessage?.dataset?.state === "error") authMessage.hidden = true;
+  });
+
+  signupAvatarClear?.addEventListener("click", () => {
+    clearSelectedSignupAvatar();
+  });
+
   document.querySelectorAll("[data-screen]").forEach((button) => {
     button.addEventListener("click", () => setScreen(button.dataset.screen));
   });
@@ -230,15 +361,22 @@ if (forms.login) {
     passwordLoginPending = true;
     clearLoginNotificationIntent();
     try {
-      const { error } = await supabase.auth.signInWithPassword({
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: loginEmail.value.trim(),
         password: document.getElementById("login-password").value
       });
       if (error) throw error;
 
+      const gate = await verifyActiveAccountOrSignOut(data?.user);
+      if (!gate.ok) {
+        passwordLoginPending = false;
+        showMessage(gate.reason, "error");
+        return;
+      }
+
       setLoginNotificationIntent();
       showMessage("Signed in successfully. Opening your account…", "success");
-      window.location.replace(DASHBOARD_URL);
+      window.location.replace(consumePostLoginReturnUrl() || DASHBOARD_URL);
     } catch (error) {
       passwordLoginPending = false;
       clearLoginNotificationIntent();
@@ -252,30 +390,102 @@ if (forms.login) {
     event.preventDefault();
     if (!forms.signup.reportValidity()) return;
 
+    const fullNameValue = signupName.value.trim();
+    if (fullNameValue.length < 2) {
+      showMessage("Please enter your full name (at least 2 characters).", "error");
+      signupName.focus();
+      return;
+    }
+
+    const codeCheck = validateCountryCode(signupCountryCode?.value);
+    if (!codeCheck.ok) {
+      showMessage(codeCheck.error, "error");
+      signupCountryCode?.focus();
+      return;
+    }
+
+    const mobileCheck = normalizeMobileNumber(signupMobile?.value);
+    if (!mobileCheck.ok) {
+      showMessage(mobileCheck.error, "error");
+      signupMobile?.focus();
+      return;
+    }
+
+    const dobCheck = validateDateOfBirth(signupDob?.value);
+    if (!dobCheck.ok) {
+      showMessage(dobCheck.error, "error");
+      signupDob?.focus();
+      return;
+    }
+
+    const passwordValue = signupPassword?.value || "";
+    const confirmValue = signupConfirmPassword?.value || "";
+    if (passwordValue.length < 8) {
+      showMessage("Password must be at least 8 characters long.", "error");
+      signupPassword?.focus();
+      return;
+    }
+    if (passwordValue !== confirmValue) {
+      showMessage("Password and Confirm Password do not match.", "error");
+      signupConfirmPassword?.focus();
+      return;
+    }
+
+    if (selectedSignupAvatarFile) {
+      const avatarCheck = validateAvatarFile(selectedSignupAvatarFile);
+      if (!avatarCheck.ok) {
+        showMessage(avatarCheck.error, "error");
+        return;
+      }
+    }
+
     clearLoginNotificationIntent();
     setBusy(forms.signup, true, "Creating account…");
     try {
+      const cleanEmail = signupEmail.value.trim();
       const { data, error } = await supabase.auth.signUp({
-        email: signupEmail.value.trim(),
-        password: document.getElementById("signup-password").value,
+        email: cleanEmail,
+        password: passwordValue,
         options: {
           data: {
-            full_name: signupName.value.trim()
+            full_name: fullNameValue,
+            country_code: codeCheck.value,
+            mobile_number: mobileCheck.value,
+            date_of_birth: dobCheck.value
           },
           emailRedirectTo: DASHBOARD_URL
         }
       });
       if (error) throw error;
 
-      if (data.session) {
+      if (data.session && data.user) {
+        if (selectedSignupAvatarFile) {
+          try {
+            await uploadUserAvatar(supabase, data.user.id, selectedSignupAvatarFile);
+          } catch {
+            // Account created; avatar can be uploaded anytime in My Profile
+          }
+        }
+        writeNavProfileCache(data.user.id, {
+          full_name: fullNameValue,
+          email: cleanEmail,
+          role: "customer",
+          account_status: "active",
+        });
         showMessage("Your account is ready. Opening your dashboard…", "success");
-        window.location.replace(DASHBOARD_URL);
+        window.location.replace(consumePostLoginReturnUrl() || DASHBOARD_URL);
       } else {
+        if (selectedSignupAvatarFile) {
+          await stagePendingAvatar(cleanEmail, selectedSignupAvatarFile).catch(() => {});
+        }
         showMessage(
           "Account created. Check your email to confirm your address, then sign in.",
           "success"
         );
+        clearSelectedSignupAvatar();
         forms.signup.reset();
+        if (signupCountryCode) signupCountryCode.value = "+91";
+        updateSignupAvatarPreviewInitials();
       }
     } catch (error) {
       showMessage(error.message || "Account creation failed. Please try again.", "error");
@@ -373,7 +583,13 @@ if (forms.login) {
     if (session && !isRecoveryFlow &&
         (event === "INITIAL_SESSION" ||
           (event === "SIGNED_IN" && !passwordLoginPending))) {
-      window.location.replace(consumePostLoginReturnUrl() || DASHBOARD_URL);
+      void verifyActiveAccountOrSignOut(session.user).then((gate) => {
+        if (!gate.ok) {
+          showMessage(gate.reason, "error");
+          return;
+        }
+        window.location.replace(consumePostLoginReturnUrl() || DASHBOARD_URL);
+      });
     }
   });
 
@@ -381,12 +597,19 @@ if (forms.login) {
     clearLoginNotificationIntent();
     setScreen("recovery");
   } else {
-    supabase.auth.getSession().then(({ data, error }) => {
+    supabase.auth.getSession().then(async ({ data, error }) => {
       if (error) {
         showMessage(error.message || "Could not check your session.", "error");
         return;
       }
-      if (data.session) window.location.replace(consumePostLoginReturnUrl() || DASHBOARD_URL);
+      if (data.session) {
+        const gate = await verifyActiveAccountOrSignOut(data.session.user);
+        if (!gate.ok) {
+          showMessage(gate.reason, "error");
+          return;
+        }
+        window.location.replace(consumePostLoginReturnUrl() || DASHBOARD_URL);
+      }
     }).catch((error) => {
       showMessage(error.message || "Could not check your session.", "error");
     });
@@ -434,7 +657,7 @@ if (dashboardLoading) {
 
     const { data: profile, error } = await supabase
       .from("profiles")
-      .select("full_name, email, role, created_at")
+      .select("full_name, email, country_code, mobile_number, date_of_birth, avatar_path, role, account_status, block_reason, created_at")
       .eq("id", user.id)
       .single();
 
@@ -445,11 +668,25 @@ if (dashboardLoading) {
       return;
     }
 
+    if (profile.account_status && profile.account_status !== "active") {
+      clearNavProfileCache(user.id);
+      await supabase.auth.signOut().catch(() => {});
+      const message = profile.account_status === "deleted"
+        ? "This account has been deactivated."
+        : `Your account has been blocked by studio administration.${profile.block_reason ? ` Reason: ${profile.block_reason}` : ""}`;
+      showDashboardError(message);
+      return;
+    }
+
+    const uploaded = await flushPendingAvatarForUser(supabase, user, profile.avatar_path);
+    const activeProfile = uploaded?.profile || profile;
+    writeNavProfileCache(user.id, activeProfile);
+
     document.getElementById("profile-name").textContent =
-      profile.full_name || user.user_metadata?.full_name || "Not provided";
+      activeProfile.full_name || user.user_metadata?.full_name || "Not provided";
     document.getElementById("profile-email").textContent =
-      profile.email || user.email || "Not provided";
-    document.getElementById("profile-role").textContent = profile.role;
+      activeProfile.email || user.email || "Not provided";
+    document.getElementById("profile-role").textContent = activeProfile.role;
 
     const createdAt = new Date(profile.created_at);
     document.getElementById("profile-created").textContent =
@@ -508,6 +745,7 @@ if (dashboardLoading) {
   signoutButton.addEventListener("click", async () => {
     signoutButton.disabled = true;
     signoutButton.textContent = "Signing out…";
+    clearNavProfileCache();
     const { error } = await supabase.auth.signOut();
     if (error) {
       signoutButton.disabled = false;

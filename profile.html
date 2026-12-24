@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101820">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="googlebot" content="noindex, nofollow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://fsigcsdmaerpvyqyszwx.supabase.co https://lh3.googleusercontent.com; connect-src 'self' https://fsigcsdmaerpvyqyszwx.supabase.co https://*.storage.supabase.co https://cdn.jsdelivr.net; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <title>My Profile &amp; Account Settings | Priyatam Edits</title>
+  <link rel="icon" href="profile.png">
+  <script src="nav-auth-pre.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Manrope:wght@500;600;700;800&display=swap">
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="nav-auth.css">
+  <link rel="stylesheet" href="profile.css">
+</head>
+<body class="profile-page">
+  <header class="site-header" id="site-header">
+    <nav class="navbar" aria-label="Primary navigation">
+      <a class="brand" href="index.html" aria-label="Priyatam Edits home">
+        <picture>
+          <source srcset="priyatam-avatar-thumb.webp" type="image/webp">
+          <img src="profile.png" alt="Priyatam Kumar" class="brand-avatar" width="44" height="44" decoding="async">
+        </picture>
+        <span class="brand-text">PRIYATAM<span class="brand-dot">.</span></span>
+      </a>
+
+      <ul class="nav-links">
+        <li><a href="index.html#work">Work</a></li>
+        <li><a href="index.html#services">Services</a></li>
+        <li><a href="booking.html">Book Editing</a></li>
+        <li><a href="dashboard.html">Dashboard</a></li>
+      </ul>
+
+      <div class="nav-actions">
+        <div class="nav-auth" id="nav-auth-desktop">
+          <a class="login-link" href="login.html"><span>Login</span></a>
+        </div>
+        <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false" aria-controls="mobile-menu">
+          <span></span>
+          <span></span>
+          <span></span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="mobile-menu" id="mobile-menu" aria-hidden="true">
+      <ul class="mobile-nav-links">
+        <li><a href="index.html#work">Work</a></li>
+        <li><a href="index.html#services">Services</a></li>
+        <li><a href="booking.html">Book Editing</a></li>
+        <li><a href="dashboard.html">Dashboard</a></li>
+        <li class="mobile-auth" id="nav-auth-mobile">
+          <a class="login-link" href="login.html"><span>Login</span></a>
+        </li>
+      </ul>
+    </div>
+  </header>
+
+  <main class="profile-main">
+    <div class="profile-shell">
+      <div class="profile-loading" id="profile-loading" role="status" aria-live="polite">
+        <span class="profile-spinner" aria-hidden="true"></span>
+        <span>Loading your account profile…</span>
+      </div>
+
+      <div class="profile-banner-error" id="profile-page-error" role="alert" hidden></div>
+
+      <div id="profile-workspace" hidden>
+        <section class="profile-hero-card">
+          <div class="profile-avatar-block">
+            <div class="profile-avatar-frame" id="profile-avatar-frame" aria-label="Profile photo">
+              <span id="profile-avatar-initials">PE</span>
+              <img id="profile-avatar-img" alt="Your profile photo" hidden>
+            </div>
+            <div class="profile-avatar-controls">
+              <label class="btn-gold-outline" for="profile-avatar-input">Upload / Change photo</label>
+              <button class="btn-danger-ghost" id="profile-avatar-remove" type="button" hidden>Remove photo</button>
+              <input class="sr-only-input" id="profile-avatar-input" type="file" accept="image/jpeg,image/png,image/webp">
+              <p class="helper-copy">Private storage · JPG, PNG, or WebP up to 5 MB</p>
+              <div class="inline-feedback" id="avatar-feedback" role="status" aria-live="polite"></div>
+            </div>
+          </div>
+
+          <div class="profile-summary-block">
+            <p class="profile-eyebrow">PRIYATAM EDITS / MY ACCOUNT</p>
+            <h1 id="summary-full-name">Member Profile</h1>
+            <p class="summary-email" id="summary-email">—</p>
+            <div class="summary-badges">
+              <span class="summary-pill summary-pill-role" id="summary-role">Customer</span>
+              <span class="summary-pill summary-pill-status" id="summary-status">Active</span>
+              <span class="summary-meta" id="summary-created">Member since —</span>
+            </div>
+            <div class="summary-links">
+              <a class="btn-subtle" id="back-portal-link" href="dashboard.html">Open Dashboard ↗</a>
+              <a class="btn-subtle" href="booking.html">Book New Edit ↗</a>
+            </div>
+          </div>
+        </section>
+
+        <div class="profile-grid">
+          <section class="profile-card" aria-labelledby="personal-details-heading">
+            <p class="profile-eyebrow">PERSONAL INFORMATION</p>
+            <h2 id="personal-details-heading">Profile Details</h2>
+            <p class="card-subcopy">Keep your contact details current so quotation links, booking milestones, and delivery updates reach you.</p>
+
+            <form class="profile-form" id="profile-details-form" novalidate>
+              <label for="profile-input-name">Full Name <span class="gold-req">*</span></label>
+              <input id="profile-input-name" name="full_name" type="text" minlength="2" maxlength="120" required>
+
+              <div class="split-phone-row">
+                <div class="col-code">
+                  <label for="profile-input-code">Country Code</label>
+                  <select id="profile-input-code" name="country_code" required>
+                    <option value="+91">IN +91</option>
+                    <option value="+1">US/CA +1</option>
+                    <option value="+44">UK +44</option>
+                    <option value="+971">UAE +971</option>
+                    <option value="+61">AU +61</option>
+                    <option value="+65">SG +65</option>
+                    <option value="+49">DE +49</option>
+                    <option value="+33">FR +33</option>
+                    <option value="+81">JP +81</option>
+                    <option value="+977">NP +977</option>
+                    <option value="+880">BD +880</option>
+                    <option value="+94">LK +94</option>
+                    <option value="+60">MY +60</option>
+                  </select>
+                </div>
+                <div class="col-phone">
+                  <label for="profile-input-mobile">Mobile Number <span class="gold-req">*</span></label>
+                  <input id="profile-input-mobile" name="mobile_number" type="tel" inputmode="numeric" minlength="7" maxlength="15" required>
+                </div>
+              </div>
+
+              <label for="profile-input-dob">Date of Birth <span class="gold-req">*</span></label>
+              <input id="profile-input-dob" name="date_of_birth" type="date" min="1900-01-01" required>
+
+              <label for="profile-input-email-readonly">Registered Email</label>
+              <input id="profile-input-email-readonly" type="email" readonly>
+
+              <button class="btn-gold-solid" type="submit" id="save-profile-btn">Save Profile Changes</button>
+              <div class="inline-feedback" id="profile-details-feedback" role="status" aria-live="polite"></div>
+            </form>
+          </section>
+
+          <section class="profile-card" id="settings" aria-labelledby="account-security-heading">
+            <p class="profile-eyebrow">ACCOUNT SETTINGS</p>
+            <h2 id="account-security-heading">Email &amp; Password Security</h2>
+            <p class="card-subcopy">Email updates require confirmation via your inbox before the verified address changes in your profile.</p>
+
+            <form class="profile-form security-subform" id="change-email-form" novalidate>
+              <h3>Update Email Address</h3>
+              <label for="profile-new-email">New Email Address</label>
+              <input id="profile-new-email" name="new_email" type="email" autocomplete="email" placeholder="new-email@example.com" required>
+              <button class="btn-gold-outline" type="submit" id="change-email-btn">Send Verification Email</button>
+              <div class="inline-feedback" id="change-email-feedback" role="status" aria-live="polite"></div>
+            </form>
+
+            <hr class="card-divider">
+
+            <form class="profile-form security-subform" id="change-password-form" novalidate>
+              <h3>Change Password</h3>
+              <label for="current-password">Current Password <span class="gold-req">*</span></label>
+              <div class="pw-field-wrap">
+                <input id="current-password" name="current_password" type="password" autocomplete="current-password" placeholder="Enter your current password" required>
+                <button class="pw-toggle-btn" type="button" data-password-toggle="current-password" aria-label="Show password" aria-pressed="false">Show</button>
+              </div>
+
+              <label for="profile-new-password">New Password <span class="gold-req">*</span></label>
+              <div class="pw-field-wrap">
+                <input id="profile-new-password" name="new_password" type="password" autocomplete="new-password" minlength="8" placeholder="At least 8 characters" required>
+                <button class="pw-toggle-btn" type="button" data-password-toggle="profile-new-password" aria-label="Show password" aria-pressed="false">Show</button>
+              </div>
+
+              <label for="profile-confirm-password">Confirm New Password <span class="gold-req">*</span></label>
+              <div class="pw-field-wrap">
+                <input id="profile-confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" placeholder="Re-enter new password" required>
+                <button class="pw-toggle-btn" type="button" data-password-toggle="profile-confirm-password" aria-label="Show password" aria-pressed="false">Show</button>
+              </div>
+
+              <button class="btn-gold-solid" type="submit" id="change-password-btn">Update Password</button>
+              <div class="inline-feedback" id="change-password-feedback" role="status" aria-live="polite"></div>
+            </form>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="supabase-config.js"></script>
+  <script type="module" src="nav-auth.js" defer></script>
+  <script type="module" src="profile.js"></script>
+</body>
+</html>

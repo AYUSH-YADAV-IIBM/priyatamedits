@@ -46,7 +46,7 @@
         <button class="nav-item" type="button" data-admin-view="bookings"><span aria-hidden="true">❖</span> Project Requests &amp; Orders <span class="nav-count" id="admin-bookings-count" hidden>0</span></button>
         <button class="nav-item" type="button" data-admin-view="payment-requests"><span aria-hidden="true">₹</span> Create Payment Request <span class="nav-count" id="admin-pr-count" hidden>0</span></button>
         <button class="nav-item" type="button" data-admin-view="payment-history"><span aria-hidden="true">▤</span> Payment History</button>
-        <button class="nav-item" type="button" data-admin-view="clients"><span aria-hidden="true">♙</span> Clients</button>
+        <button class="nav-item" type="button" data-admin-view="clients"><span aria-hidden="true">♙</span> Users &amp; Clients</button>
         <button class="nav-item" type="button" data-admin-view="projects"><span aria-hidden="true">▣</span> Projects</button>
         <button class="nav-item" type="button" data-admin-view="requests"><span aria-hidden="true">＋</span> Service requests</button>
         <button class="nav-item" type="button" data-admin-view="revisions"><span aria-hidden="true">↻</span> Revisions & messages</button>
@@ -274,8 +274,64 @@
         </section>
 
         <section class="portal-view" id="admin-view-clients" aria-labelledby="clients-title" hidden>
-          <div class="section-heading"><div><p class="eyebrow">PEOPLE FIRST</p><h2 id="clients-title">Client directory</h2></div></div>
-          <div class="content-panel"><div class="table-wrap"><table><thead><tr><th>Client</th><th>Email</th><th>Member since</th><th>Projects</th><th>Open requests</th><th></th></tr></thead><tbody id="clients-table"></tbody></table></div></div>
+          <div class="section-heading">
+            <div><p class="eyebrow">USER MANAGEMENT &amp; ACCESS CONTROL</p><h2 id="clients-title">Users &amp; Client Directory</h2></div>
+            <button class="button button-quiet" id="um-refresh-btn" type="button">Refresh Directory</button>
+          </div>
+
+          <div class="metric-grid um-metrics">
+            <article class="metric-card"><span>Total Users</span><strong id="um-total-users">—</strong><small>Registered customer profiles</small></article>
+            <article class="metric-card"><span>Active Users</span><strong id="um-active-users">—</strong><small>Permitted to book &amp; pay</small></article>
+            <article class="metric-card"><span>Blocked Users</span><strong id="um-blocked-users">—</strong><small>Suspended studio access</small></article>
+            <article class="metric-card"><span>New Registrations</span><strong id="um-new-users">—</strong><small>Joined in the last 30 days</small></article>
+          </div>
+
+          <div class="um-toolbar">
+            <div class="um-search-wrap">
+              <label class="sr-only" for="um-search">Search users by name, email, or mobile number</label>
+              <input id="um-search" class="search-input um-search-input" type="search" placeholder="Search by name, email, or mobile…">
+            </div>
+            <div class="filter-row">
+              <label for="um-status-filter">Account status</label>
+              <select id="um-status-filter">
+                <option value="">All statuses</option>
+                <option value="active">Active</option>
+                <option value="blocked">Blocked</option>
+                <option value="deleted">Deleted</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-feedback" id="um-feedback" role="status" aria-live="polite"></div>
+
+          <div class="content-panel">
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>Email</th>
+                    <th>Mobile</th>
+                    <th>Requests / Projects</th>
+                    <th>Registered</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="clients-table"></tbody>
+              </table>
+            </div>
+            <div class="um-pagination" id="um-pagination">
+              <button class="button button-quiet" id="um-prev-page" type="button" disabled>← Previous</button>
+              <span class="um-page-info" id="um-page-info">Page 1 of 1</span>
+              <button class="button button-quiet" id="um-next-page" type="button" disabled>Next →</button>
+            </div>
+          </div>
+
+          <div class="content-panel">
+            <div class="panel-heading"><div><p class="eyebrow">SECURITY AUDIT TRAIL</p><h3>Recent Account Moderation Logs</h3></div></div>
+            <div class="stack-list" id="um-audit-list"></div>
+          </div>
         </section>
 
         <section class="portal-view" id="admin-view-projects" aria-labelledby="projects-title" hidden>
@@ -413,9 +469,75 @@
 
   <dialog class="portal-dialog" id="client-profile-dialog" aria-labelledby="client-profile-title">
     <button class="dialog-close" type="button" data-close-dialog aria-label="Close client profile">×</button>
-    <p class="eyebrow">CLIENT ACCOUNT</p><h2 id="client-profile-title">Client profile</h2>
-    <dl class="profile-details"><div><dt>Full name</dt><dd id="client-profile-name">—</dd></div><div><dt>Email</dt><dd id="client-profile-email">—</dd></div><div><dt>Role</dt><dd id="client-profile-role">—</dd></div><div><dt>Member since</dt><dd id="client-profile-created">—</dd></div></dl>
+    <div class="um-dialog-header">
+      <div class="um-dialog-avatar" id="client-profile-avatar" aria-hidden="true">PE</div>
+      <div>
+        <p class="eyebrow">USER ACCOUNT PROFILE</p>
+        <h2 id="client-profile-title">Client profile</h2>
+        <div class="um-dialog-badges"><span id="client-profile-status-badge"></span></div>
+      </div>
+    </div>
+    <dl class="profile-details">
+      <div><dt>Full name</dt><dd id="client-profile-name">—</dd></div>
+      <div><dt>Email</dt><dd id="client-profile-email">—</dd></div>
+      <div><dt>Mobile number</dt><dd id="client-profile-mobile">—</dd></div>
+      <div><dt>Date of birth</dt><dd id="client-profile-dob">—</dd></div>
+      <div><dt>Role</dt><dd id="client-profile-role">—</dd></div>
+      <div><dt>Account status</dt><dd id="client-profile-status">—</dd></div>
+      <div><dt>Member since</dt><dd id="client-profile-created">—</dd></div>
+      <div id="client-profile-note-row" hidden><dt>Moderation note</dt><dd id="client-profile-note">—</dd></div>
+    </dl>
+    <div class="um-profile-actions" id="client-profile-actions">
+      <button class="button button-quiet" id="client-profile-block-btn" type="button">Block User</button>
+      <button class="button button-danger-outline" id="client-profile-delete-btn" type="button">Delete User</button>
+    </div>
+    <div class="um-stats-mini-grid" aria-label="Client activity summary">
+      <article class="um-mini-stat"><span>Total Requests</span><strong id="cp-stat-total-requests">0</strong></article>
+      <article class="um-mini-stat"><span>Pending Requests</span><strong id="cp-stat-pending-requests">0</strong></article>
+      <article class="um-mini-stat"><span>Total Projects</span><strong id="cp-stat-total-projects">0</strong></article>
+      <article class="um-mini-stat"><span>Active Projects</span><strong id="cp-stat-active-projects">0</strong></article>
+      <article class="um-mini-stat"><span>Completed Projects</span><strong id="cp-stat-completed-projects">0</strong></article>
+      <article class="um-mini-stat"><span>Total Payments</span><strong id="cp-stat-total-payments">INR 0.00</strong></article>
+    </div>
+    <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">RECENT ACTIVITY</p><h3>Latest client activity</h3></div></div><div class="stack-list" id="client-profile-activity"></div></div>
+    <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">BOOKING HISTORY</p><h3>Project requests &amp; orders</h3></div></div><div class="stack-list" id="client-profile-bookings"></div></div>
     <div class="content-panel"><div class="panel-heading"><div><p class="eyebrow">ASSIGNED WORK</p><h3>Projects</h3></div></div><div class="stack-list" id="client-profile-projects"></div></div>
+  </dialog>
+
+  <dialog class="portal-dialog" id="user-block-dialog" aria-labelledby="user-block-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close user moderation dialog">×</button>
+    <p class="eyebrow">ACCOUNT ACCESS CONTROL</p>
+    <h2 id="user-block-dialog-title">Block User Account</h2>
+    <p class="form-note" id="user-block-summary"></p>
+    <form class="portal-form" id="user-block-form">
+      <input id="user-block-target-id" type="hidden">
+      <input id="user-block-mode" type="hidden" value="block_user">
+      <label for="user-block-reason">Reason / Internal Note (optional)</label>
+      <textarea id="user-block-reason" rows="3" maxlength="500" placeholder="Enter reason for blocking or unblocking this account…"></textarea>
+      <div class="dialog-actions">
+        <button class="button button-quiet" type="button" data-close-dialog>Cancel</button>
+        <button class="button button-primary" id="user-block-submit-btn" type="submit">Confirm</button>
+      </div>
+      <div class="form-feedback" id="user-block-feedback" role="status" aria-live="polite"></div>
+    </form>
+  </dialog>
+
+  <dialog class="portal-dialog" id="user-delete-dialog" aria-labelledby="user-delete-dialog-title">
+    <button class="dialog-close" type="button" data-close-dialog aria-label="Close user deletion dialog">×</button>
+    <p class="eyebrow">PERMANENT ACCOUNT ACTION</p>
+    <h2 id="user-delete-dialog-title">Delete User Account</h2>
+    <p class="form-note" id="user-delete-summary"></p>
+    <form class="portal-form" id="user-delete-form">
+      <input id="user-delete-target-id" type="hidden">
+      <label for="user-delete-reason">Deletion Reason (audit logged)</label>
+      <textarea id="user-delete-reason" rows="3" maxlength="500" placeholder="e.g., Spam / bot registration, duplicate test account, or client erasure request…"></textarea>
+      <label class="checkbox-inline"><input id="user-delete-confirm" type="checkbox" required> I understand zero-history accounts are permanently deleted and accounts with financial/booking history are anonymized &amp; permanently locked.</label>
+      <div class="dialog-actions">
+        <button class="button button-quiet" type="button" data-close-dialog>Cancel</button>
+        <button class="button button-danger-solid" id="user-delete-submit-btn" type="submit">Confirm User Deletion</button>
+      </div>
+      <div class="form-feedback" id="user-delete-feedback" role="status" aria-live="polite"></div>
+    </form>
   </dialog>
 
   <dialog class="portal-dialog" id="revision-dialog" aria-labelledby="revision-dialog-title">

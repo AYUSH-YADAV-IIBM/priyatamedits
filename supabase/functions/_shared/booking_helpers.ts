@@ -220,6 +220,34 @@ export function createAdminClient(supabaseUrl: string, serviceRoleKey: string): 
   });
 }
 
+export async function requireActiveProfile(
+  adminClient: SupabaseClient,
+  userId: string,
+): Promise<
+  | { ok: true; profile: { id: string; role: string; account_status: string; full_name?: string | null; email?: string | null } }
+  | { ok: false; status: 403; error: string }
+> {
+  const { data: profile, error } = await adminClient
+    .from("profiles")
+    .select("id, role, account_status, full_name, email")
+    .eq("id", userId)
+    .maybeSingle();
+
+  if (error || !profile) {
+    return { ok: false, status: 403, error: "Verified account profile is required." };
+  }
+  if (profile.account_status !== "active") {
+    return {
+      ok: false,
+      status: 403,
+      error: profile.account_status === "deleted"
+        ? "This account has been deleted."
+        : "Your account is currently blocked by studio administration. Contact Priyatamkumar84@gmail.com for assistance.",
+    };
+  }
+  return { ok: true, profile };
+}
+
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -423,6 +451,7 @@ export async function recalculateBookingPaymentTotals(
   adminClient: SupabaseClient,
   bookingId: string,
   explicitTotalPaise?: number | null,
+  paymentRequestId?: string | null,
 ): Promise<{
   totalQuotedPaise: number;
   amountPaidPaise: number;
@@ -430,6 +459,7 @@ export async function recalculateBookingPaymentTotals(
   paymentStatus: string;
   orderStatus: string;
   paymentStatusChanged: boolean;
+  projectId: string | null;
 }> {
   const [{ data: booking }, { data: payments }, { data: openRequests }] = await Promise.all([
     adminClient.from("bookings").select("*").eq("id", bookingId).single(),
@@ -520,6 +550,62 @@ export async function recalculateBookingPaymentTotals(
     })
     .eq("id", bookingId);
 
+  let ensuredProjectId: string | null = typeof booking?.project_id === "string" ? booking.project_id : null;
+  if (netPaidPaise > 0 && ["paid", "partial_paid", "partially_refunded"].includes(nextPaymentStatus)) {
+    const { data: rpcProjectId, error: rpcErr } = await adminClient.rpc("ensure_project_for_paid_booking", {
+      p_booking_id: bookingId,
+      p_payment_request_id: paymentRequestId ?? null,
+    });
+    if (!rpcErr && typeof rpcProjectId === "string" && rpcProjectId) {
+      ensuredProjectId = rpcProjectId;
+    } else if (!ensuredProjectId && booking) {
+      // Idempotent JS fallback if migration RPC is not yet active or returned null
+      const { data: existingByBooking } = await adminClient
+        .from("projects")
+        .select("id")
+        .eq("source_booking_id", bookingId)
+        .maybeSingle();
+      if (existingByBooking?.id) {
+        ensuredProjectId = existingByBooking.id;
+      } else {
+        const title = String(booking.project_title || booking.service_type || "Editing Project").trim().slice(0, 160) || "Editing Project";
+        const { data: insertedProj, error: projInsertErr } = await adminClient
+          .from("projects")
+          .insert({
+            client_id: booking.client_id,
+            title,
+            description: String(booking.project_description || ""),
+            service_type: booking.service_type || "Custom Editing",
+            status: nextOrderStatus === "completed" ? "completed" : "in_progress",
+            progress: nextOrderStatus === "completed" ? 100 : 10,
+            due_date: booking.expected_delivery_date || booking.preferred_deadline || null,
+            source_service_request_id: booking.service_request_id ?? null,
+            source_booking_id: bookingId,
+            source_payment_request_id: paymentRequestId ?? null,
+          })
+          .select("id")
+          .single();
+        if (projInsertErr?.code === "23505") {
+          const { data: racedProj } = await adminClient
+            .from("projects")
+            .select("id")
+            .eq("source_booking_id", bookingId)
+            .maybeSingle();
+          ensuredProjectId = racedProj?.id ?? null;
+        } else if (!projInsertErr && insertedProj?.id) {
+          ensuredProjectId = insertedProj.id;
+        }
+      }
+      if (ensuredProjectId) {
+        await adminClient
+          .from("bookings")
+          .update({ project_id: ensuredProjectId })
+          .eq("id", bookingId)
+          .is("project_id", null);
+      }
+    }
+  }
+
   return {
     totalQuotedPaise: latestTotal,
     amountPaidPaise: netPaidPaise,
@@ -527,6 +613,7 @@ export async function recalculateBookingPaymentTotals(
     paymentStatus: nextPaymentStatus,
     orderStatus: nextOrderStatus,
     paymentStatusChanged: prevStatus !== nextPaymentStatus,
+    projectId: ensuredProjectId,
   };
 }
 

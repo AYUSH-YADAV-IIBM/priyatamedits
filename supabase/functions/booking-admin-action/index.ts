@@ -15,6 +15,7 @@ import {
   paiseToInrAmount,
   readBoundedJson,
   recalculateBookingPaymentTotals,
+  requireActiveProfile,
   sendAutomaticPaymentReceipt,
   sendIdempotentEmail,
   verifyAuthenticatedUser,
@@ -314,13 +315,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const adminClient = createAdminClient(supabaseUrl, serviceRoleKey);
-  const { data: actorProfile } = await adminClient
-    .from("profiles")
-    .select("id, role")
-    .eq("id", auth.user.id)
-    .maybeSingle();
+  const actorCheck = await requireActiveProfile(adminClient, auth.user.id);
+  if (!actorCheck.ok) {
+    return jsonResponse({ error: actorCheck.error }, actorCheck.status, origin);
+  }
 
-  const isAdmin = actorProfile?.role === "admin";
+  const isAdmin = actorCheck.profile.role === "admin";
   const body = await readBoundedJson(req, 16384);
   if (!body.ok) {
     return jsonResponse({ error: "Invalid request payload." }, body.status, origin);

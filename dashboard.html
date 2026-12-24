@@ -71,6 +71,7 @@
         </button>
       </nav>
       <div class="sidebar-bottom">
+        <a class="nav-item nav-link" href="profile.html"><span aria-hidden="true">◎</span> My Profile &amp; Settings</a>
         <a class="nav-item nav-link" href="index.html"><span aria-hidden="true">↗</span> Visit website</a>
         <button class="nav-item signout-button" id="signout-button" type="button">
           <span aria-hidden="true">⇥</span> Sign out
@@ -117,11 +118,17 @@
             <div class="project-grid" id="client-recent-projects"></div>
           </div>
           <div class="content-panel profile-panel">
-            <div class="panel-heading"><div><p class="eyebrow">ACCOUNT</p><h3>Your profile</h3></div></div>
+            <div class="panel-heading">
+              <div><p class="eyebrow">ACCOUNT</p><h3>Your profile</h3></div>
+              <a class="text-button" href="profile.html">Edit profile &amp; security <span aria-hidden="true">→</span></a>
+            </div>
             <dl class="profile-details">
               <div><dt>Full name</dt><dd id="profile-full-name">—</dd></div>
               <div><dt>Email address</dt><dd id="profile-email-copy">—</dd></div>
+              <div><dt>Mobile number</dt><dd id="profile-phone">—</dd></div>
+              <div><dt>Date of birth</dt><dd id="profile-dob">—</dd></div>
               <div><dt>Account type</dt><dd id="profile-role">—</dd></div>
+              <div><dt>Account status</dt><dd id="profile-status">Active</dd></div>
               <div><dt>Member since</dt><dd id="profile-created">—</dd></div>
             </dl>
           </div>
@@ -196,6 +203,25 @@
         <section class="portal-view" id="client-view-projects" aria-labelledby="projects-title" hidden>
           <div class="section-heading"><div><p class="eyebrow">PROJECT TRACKER</p><h2 id="projects-title">My projects</h2></div></div>
           <div class="project-grid" id="client-all-projects"></div>
+          <div class="content-panel" style="margin-top:18px;">
+            <div class="panel-heading"><div><p class="eyebrow">PROJECT LEDGER</p><h3>All projects &amp; payment status</h3></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Project Name</th>
+                    <th>Project ID</th>
+                    <th>Service Type</th>
+                    <th>Project Status</th>
+                    <th>Payment Status</th>
+                    <th>Creation Date</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="client-projects-table"></tbody>
+              </table>
+            </div>
+          </div>
         </section>
 
         <section class="portal-view" id="client-view-editing-videos" aria-labelledby="editing-videos-title" hidden>
@@ -209,7 +235,29 @@
         </section>
 
         <section class="portal-view" id="client-view-requests" aria-labelledby="requests-title" hidden>
-          <div class="section-heading"><div><p class="eyebrow">NEXT CHAPTER</p><h2 id="requests-title">Service requests</h2></div></div>
+          <div class="section-heading">
+            <div><p class="eyebrow">NEXT CHAPTER</p><h2 id="requests-title">My Requests &amp; Quotations</h2></div>
+            <a class="button button-primary" href="booking.html">Request Custom Quote <span aria-hidden="true">＋</span></a>
+          </div>
+          <div class="content-panel" style="margin-bottom:18px;">
+            <div class="panel-heading"><div><p class="eyebrow">ALL SUBMITTED REQUESTS</p><h3>My Requests</h3></div></div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Request ID</th>
+                    <th>Service Name</th>
+                    <th>Request Date</th>
+                    <th>Quotation Amount</th>
+                    <th>Request Status</th>
+                    <th>Payment Status</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="client-requests-table"></tbody>
+              </table>
+            </div>
+          </div>
           <div class="split-layout">
             <form class="content-panel portal-form" id="service-request-form">
               <div class="panel-heading"><div><p class="eyebrow">TELL US ABOUT IT</p><h3>Start a new request</h3></div></div>
@@ -228,7 +276,7 @@
               <div class="form-feedback" id="request-feedback" role="status" aria-live="polite"></div>
             </form>
             <div class="content-panel">
-              <div class="panel-heading"><div><p class="eyebrow">REQUEST HISTORY</p><h3>Recent requests</h3></div></div>
+              <div class="panel-heading"><div><p class="eyebrow">SERVICE BRIEF LOG</p><h3>Recent portal requests</h3></div></div>
               <div class="stack-list" id="client-requests-list"></div>
             </div>
           </div>

@@ -15,9 +15,10 @@ const publicSignedUrlLifetimeSeconds = 600;
 const memberSignedUrlLifetimeSeconds = 120;
 const maxPublicItems = 60;
 
-type PortfolioVisibility = "PUBLIC" | "MEMBERS_ONLY";
+type PortfolioVisibility = "PUBLIC" | "MEMBERS_ONLY" | "SPECIFIC_CLIENT";
 
 type PortfolioRow = {
+  id: string;
   title: string;
   category: string;
   description: string;
@@ -33,10 +34,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parsePortfolioRow(value: unknown, isMember: boolean): PortfolioRow | null {
+function parsePortfolioRow(
+  value: unknown,
+  isMember: boolean,
+  isAdminViewer: boolean,
+  assignedItemIds: Set<string>,
+): PortfolioRow | null {
   if (!isRecord(value)) return null;
 
   const {
+    id,
     title,
     category,
     description,
@@ -47,8 +54,11 @@ function parsePortfolioRow(value: unknown, isMember: boolean): PortfolioRow | nu
     display_order,
     created_at,
   } = value;
-  const isAllowedVisibility = visibility === "PUBLIC" || (isMember && visibility === "MEMBERS_ONLY");
-  if (typeof title !== "string" ||
+  const isAllowedVisibility = visibility === "PUBLIC"
+    || (isMember && visibility === "MEMBERS_ONLY")
+    || (isMember && visibility === "SPECIFIC_CLIENT" && typeof id === "string" && (isAdminViewer || assignedItemIds.has(id)));
+  if (typeof id !== "string" ||
+      typeof title !== "string" ||
       title.length > 160 ||
       typeof category !== "string" ||
       !categories.has(category) ||
@@ -67,6 +77,7 @@ function parsePortfolioRow(value: unknown, isMember: boolean): PortfolioRow | nu
     return null;
   }
   return {
+    id,
     title,
     category,
     description,
@@ -134,6 +145,8 @@ Deno.serve(async (request) => {
 
     const authHeader = request.headers.get("authorization");
     let userClient: ReturnType<typeof createClient> | null = null;
+    let viewerUserId: string | null = null;
+    let viewerRole: string | null = null;
     if (authHeader !== null) {
       const tokenMatch = authHeader.match(/^Bearer\s+(\S+)$/i);
       if (!tokenMatch) {
@@ -151,31 +164,52 @@ Deno.serve(async (request) => {
 
       const { data: profile, error: profileError } = await serviceClient
         .from("profiles")
-        .select("role")
+        .select("role, account_status")
         .eq("id", userData.user.id)
         .maybeSingle();
       if (profileError) {
         console.error("Could not verify portfolio viewer profile.", { code: profileError.code });
         return jsonResponse({ error: "portfolio_unavailable" }, 500, origin);
       }
-      if (!profile || !memberRoles.has(profile.role)) {
+      if (!profile || profile.account_status !== "active" || !memberRoles.has(profile.role)) {
         return jsonResponse({ error: "access_denied" }, 403, origin);
       }
 
+      viewerUserId = userData.user.id;
+      viewerRole = profile.role;
       userClient = createClient(supabaseUrl, anonKey, {
         global: { headers: { Authorization: `Bearer ${accessToken}` } },
         auth: { autoRefreshToken: false, persistSession: false },
       });
     }
 
-    const isMember = userClient !== null;
+    const isMember = userClient !== null && viewerUserId !== null;
+    const isAdminViewer = viewerRole === "admin";
+    const assignedItemIds = new Set<string>();
+    if (isMember && !isAdminViewer) {
+      const { data: accessRows, error: accessError } = await userClient!
+        .from("portfolio_client_access")
+        .select("portfolio_item_id")
+        .eq("client_id", viewerUserId);
+      if (accessError) {
+        console.error("Could not load client portfolio assignments.", { code: accessError.code });
+        return jsonResponse({ error: "portfolio_unavailable" }, 500, origin);
+      }
+      for (const row of accessRows || []) {
+        if (typeof row?.portfolio_item_id === "string") {
+          assignedItemIds.add(row.portfolio_item_id);
+        }
+      }
+    }
+
     const allowedVisibilities: PortfolioVisibility[] = isMember
-      ? ["PUBLIC", "MEMBERS_ONLY"]
+      ? ["PUBLIC", "MEMBERS_ONLY", "SPECIFIC_CLIENT"]
       : ["PUBLIC"];
 
-    const { data, error } = await serviceClient
+    const queryClient = isMember ? userClient! : serviceClient;
+    let query = queryClient
       .from("portfolio_items")
-      .select("title, category, description, created_for, storage_path, visibility, published, display_order, created_at")
+      .select("id, title, category, description, created_for, storage_path, visibility, published, display_order, created_at")
       .in("visibility", allowedVisibilities)
       .eq("published", true)
       .not("storage_path", "is", null)
@@ -184,12 +218,28 @@ Deno.serve(async (request) => {
       .order("created_at", { ascending: false })
       .limit(maxPublicItems);
 
+    if (isMember && !isAdminViewer && assignedItemIds.size === 0) {
+      query = query.in("visibility", ["PUBLIC", "MEMBERS_ONLY"]);
+    }
+
+    const { data, error } = await query;
+
     if (error) {
       console.error("Could not read portfolio items.", { code: error.code });
       return jsonResponse({ error: "portfolio_unavailable" }, 500, origin);
     }
 
-    const parsedRows = (data || []).map((row) => parsePortfolioRow(row, isMember));
+    const candidateRows = (data || []).filter((row) => {
+      if (!isRecord(row)) return false;
+      if (row.visibility === "SPECIFIC_CLIENT") {
+        return isMember && typeof row.id === "string" && (isAdminViewer || assignedItemIds.has(row.id));
+      }
+      return true;
+    });
+
+    const parsedRows = candidateRows.map((row) =>
+      parsePortfolioRow(row, isMember, isAdminViewer, assignedItemIds)
+    );
     if (parsedRows.some((row) => row === null)) {
       console.error("A portfolio record failed validation.");
       return jsonResponse({ error: "portfolio_unavailable" }, 500, origin);
@@ -206,13 +256,13 @@ Deno.serve(async (request) => {
         return null;
       }
 
-      if (row.visibility === "MEMBERS_ONLY" && !userClient) {
+      if ((row.visibility === "MEMBERS_ONLY" || row.visibility === "SPECIFIC_CLIENT") && !userClient) {
         return null;
       }
-      const signingClient = row.visibility === "MEMBERS_ONLY" ? userClient! : serviceClient;
-      const ttlSeconds = row.visibility === "MEMBERS_ONLY"
-        ? memberSignedUrlLifetimeSeconds
-        : publicSignedUrlLifetimeSeconds;
+      const signingClient = row.visibility === "PUBLIC" ? serviceClient : userClient!;
+      const ttlSeconds = row.visibility === "PUBLIC"
+        ? publicSignedUrlLifetimeSeconds
+        : memberSignedUrlLifetimeSeconds;
 
       const { data: signed, error: signedError } = await signingClient.storage
         .from("portfolio-media")

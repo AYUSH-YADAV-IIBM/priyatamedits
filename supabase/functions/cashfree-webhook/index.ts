@@ -171,7 +171,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
       })
       .eq("id", paymentRow.id);
 
-    const totals = await recalculateBookingPaymentTotals(adminClient, booking.id, pr?.total_project_paise ?? null);
+    const totals = await recalculateBookingPaymentTotals(
+      adminClient,
+      booking.id,
+      pr?.total_project_paise ?? null,
+      pr?.id ?? null,
+    );
 
     await adminClient
       .from("booking_payments")

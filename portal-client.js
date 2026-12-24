@@ -6,11 +6,13 @@ import {
   formatDateTime,
   getPortalClient,
   humanize,
+  renderAvatarBadge,
   requirePortalRole,
   setFeedback,
   showDialog,
   escapeHTML
 } from "./portal-core.js";
+import { formatAccountStatusLabel } from "./account-utils.js";
 
 const PROJECT_URL = "https://fsigcsdmaerpvyqyszwx.supabase.co";
 const loading = document.getElementById("dashboard-loading");
@@ -40,28 +42,54 @@ function showError(message) {
   errorBox.hidden = false;
 }
 
-function findBookingForProject(projectId) {
-  if (!projectId) return null;
-  return state.bookings.find((b) => b.project_id === projectId) || null;
+function findBookingForProject(project) {
+  if (!project) return null;
+  const projectId = typeof project === "string" ? project : project.id;
+  const sourceBookingId = typeof project === "object" ? project.source_booking_id : null;
+  return state.bookings.find((b) =>
+    b.project_id === projectId || (sourceBookingId && b.id === sourceBookingId)
+  ) || null;
+}
+
+function shortProjectCode(project) {
+  const linkedBooking = findBookingForProject(project);
+  if (linkedBooking?.booking_code) return `PRJ-${linkedBooking.booking_code.replace(/^PE-/, "")}`;
+  return `PRJ-${String(project?.id || "").slice(0, 8).toUpperCase()}`;
+}
+
+function resolveProjectServiceType(project) {
+  if (project?.service_type) return project.service_type;
+  const linkedBooking = findBookingForProject(project);
+  if (linkedBooking?.service_type) return linkedBooking.service_type;
+  const linkedSr = state.requests.find((r) =>
+    r.project_id === project?.id || (project?.source_service_request_id && r.id === project.source_service_request_id)
+  );
+  return linkedSr?.service_type || "Video Editing";
 }
 
 function renderProjectCard(project) {
   const progress = Number(project.progress) || 0;
-  const linkedBooking = findBookingForProject(project.id);
+  const linkedBooking = findBookingForProject(project);
+  const serviceLabel = resolveProjectServiceType(project);
+  const projectCode = shortProjectCode(project);
   const paymentSummary = linkedBooking
     ? `<p class="payment-meta-line" style="margin-top:6px;"><strong>Quotation:</strong> ${escapeHTML(linkedBooking.total_quoted_paise ? formatCurrencyInr(linkedBooking.total_quoted_paise) : "Pending Quote")} &nbsp;|&nbsp; <span class="status-badge status-${escapeHTML(linkedBooking.payment_status)}">${escapeHTML(humanize(linkedBooking.payment_status))}</span></p>`
     : "";
   return `
     <article class="project-card">
       <div class="project-card-head">
-        <div><h3>${escapeHTML(project.title)}</h3><span class="status-badge status-${escapeHTML(project.status)}">${escapeHTML(humanize(project.status))}</span></div>
+        <div>
+          <small class="eyebrow" style="display:block;margin-bottom:4px;">${escapeHTML(projectCode)} · ${escapeHTML(serviceLabel)}</small>
+          <h3>${escapeHTML(project.title)}</h3>
+          <span class="status-badge status-${escapeHTML(project.status)}">${escapeHTML(humanize(project.status))}</span>
+        </div>
       </div>
       <p>${escapeHTML(project.description || "Your project details and updates will appear here.")}</p>
       ${paymentSummary}
       <div class="progress-track" role="progressbar" aria-label="Project progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progress}"><span style="width:${progress}%"></span></div>
       <div class="progress-caption"><span>Progress</span><strong>${progress}%</strong></div>
       <div class="project-card-footer">
-        <small>Deadline: ${escapeHTML(formatDate(project.due_date))}</small>
+        <small>Created: ${escapeHTML(formatDate(project.created_at))}${project.due_date ? ` · Due: ${escapeHTML(formatDate(project.due_date))}` : ""}</small>
         <button class="text-button project-open-button" type="button" data-project-id="${escapeHTML(project.id)}">Details <span aria-hidden="true">→</span></button>
       </div>
     </article>`;
@@ -437,14 +465,100 @@ async function launchCashfreeCheckout(requestId) {
 function renderProjects() {
   const recent = document.getElementById("client-recent-projects");
   const all = document.getElementById("client-all-projects");
+  const table = document.getElementById("client-projects-table");
   const content = state.projects.length
     ? state.projects.map(renderProjectCard).join("")
-    : emptyState("Your project space is ready. New projects will appear here.");
+    : emptyState("Your project space is ready. New projects appear here once activated or paid.");
   recent.innerHTML = content;
   all.innerHTML = content;
+
+  if (table) {
+    table.innerHTML = state.projects.length
+      ? state.projects.map((project) => {
+        const linkedBooking = findBookingForProject(project);
+        const payStatus = linkedBooking?.payment_status || "quote_pending";
+        const serviceLabel = resolveProjectServiceType(project);
+        return `
+          <tr>
+            <td><strong>${escapeHTML(project.title)}</strong></td>
+            <td><strong>${escapeHTML(shortProjectCode(project))}</strong>${linkedBooking?.booking_code ? `<small class="table-subtext">${escapeHTML(linkedBooking.booking_code)}</small>` : ""}</td>
+            <td>${escapeHTML(serviceLabel)}</td>
+            <td><span class="status-badge status-${escapeHTML(project.status)}">${escapeHTML(humanize(project.status))}</span></td>
+            <td><span class="status-badge status-${escapeHTML(payStatus)}">${escapeHTML(linkedBooking ? humanize(payStatus) : "No payment needed")}</span></td>
+            <td>${escapeHTML(formatDate(project.created_at))}</td>
+            <td><button class="text-button project-open-button" type="button" data-project-id="${escapeHTML(project.id)}">Open →</button></td>
+          </tr>`;
+      }).join("")
+      : '<tr><td class="table-empty" colspan="7">No projects created for your account yet.</td></tr>';
+  }
+}
+
+function buildUnifiedClientRequests() {
+  const seenBookingIds = new Set();
+  const rows = [];
+
+  for (const request of state.requests) {
+    const linkedBooking = state.bookings.find((b) =>
+      b.service_request_id === request.id || (request.project_id && b.project_id === request.project_id)
+    );
+    if (linkedBooking) seenBookingIds.add(linkedBooking.id);
+    rows.push({
+      requestId: linkedBooking?.booking_code || `SR-${String(request.id).slice(0, 8).toUpperCase()}`,
+      serviceName: linkedBooking?.project_title || request.service_type,
+      serviceSub: linkedBooking ? request.service_type : "",
+      requestDate: request.created_at,
+      quotationPaise: linkedBooking?.total_quoted_paise ?? null,
+      requestStatus: linkedBooking?.order_status || request.status,
+      paymentStatus: linkedBooking?.payment_status || (request.status === "accepted" ? "quote_pending" : "not_quoted"),
+      bookingId: linkedBooking?.id || null,
+      projectId: request.project_id || linkedBooking?.project_id || null
+    });
+  }
+
+  for (const booking of state.bookings) {
+    if (seenBookingIds.has(booking.id)) continue;
+    rows.push({
+      requestId: booking.booking_code,
+      serviceName: booking.project_title || booking.service_type,
+      serviceSub: booking.service_type,
+      requestDate: booking.created_at,
+      quotationPaise: booking.total_quoted_paise ?? null,
+      requestStatus: booking.order_status,
+      paymentStatus: booking.payment_status,
+      bookingId: booking.id,
+      projectId: booking.project_id || null
+    });
+  }
+
+  return rows.sort((a, b) => new Date(b.requestDate).getTime() - new Date(a.requestDate).getTime());
 }
 
 function renderRequests() {
+  const reqTable = document.getElementById("client-requests-table");
+  if (reqTable) {
+    const unified = buildUnifiedClientRequests();
+    reqTable.innerHTML = unified.length
+      ? unified.map((row) => {
+        const quoteText = row.quotationPaise ? formatCurrencyInr(row.quotationPaise) : "Pending Quote";
+        const actionBtn = row.bookingId
+          ? `<button class="text-button order-open-button" type="button" data-order-id="${escapeHTML(row.bookingId)}">View Details →</button>`
+          : (row.projectId
+            ? `<button class="text-button project-open-button" type="button" data-project-id="${escapeHTML(row.projectId)}">View Project →</button>`
+            : "—");
+        return `
+          <tr>
+            <td><strong>${escapeHTML(row.requestId)}</strong></td>
+            <td><strong>${escapeHTML(row.serviceName)}</strong>${row.serviceSub ? `<small class="table-subtext">${escapeHTML(row.serviceSub)}</small>` : ""}</td>
+            <td>${escapeHTML(formatDate(row.requestDate))}</td>
+            <td>${escapeHTML(quoteText)}</td>
+            <td><span class="status-badge status-${escapeHTML(row.requestStatus)}">${escapeHTML(humanize(row.requestStatus))}</span></td>
+            <td><span class="status-badge status-${escapeHTML(row.paymentStatus)}">${escapeHTML(humanize(row.paymentStatus))}</span></td>
+            <td>${actionBtn}</td>
+          </tr>`;
+      }).join("")
+      : '<tr><td class="table-empty" colspan="7">No requests submitted yet.</td></tr>';
+  }
+
   const list = document.getElementById("client-requests-list");
   if (!state.requests.length) {
     list.innerHTML = emptyState("No service requests yet.");
@@ -679,11 +793,26 @@ function switchView(viewName) {
   }
 }
 
+async function loadClientProjectsWithFallback() {
+  const fullSelect = "id, client_id, title, description, service_type, status, progress, due_date, source_service_request_id, source_booking_id, source_payment_request_id, created_at, updated_at";
+  const primary = await state.client.from("projects")
+    .select(fullSelect)
+    .eq("client_id", state.user.id)
+    .order("created_at", { ascending: false });
+  if (!primary.error) return primary;
+
+  if (["42703", "PGRST204"].includes(primary.error.code)) {
+    return state.client.from("projects")
+      .select("id, client_id, title, description, status, progress, due_date, created_at, updated_at")
+      .eq("client_id", state.user.id)
+      .order("created_at", { ascending: false });
+  }
+  return primary;
+}
+
 async function loadPortalData() {
   const [projectResult, requestResult, notificationResult] = await Promise.all([
-    state.client.from("projects")
-      .select("id, title, description, status, progress, due_date, created_at, updated_at")
-      .order("created_at", { ascending: false }),
+    loadClientProjectsWithFallback(),
     state.client.from("service_requests")
       .select("id, project_id, service_type, brief, status, created_at")
       .eq("client_id", state.user.id)
@@ -721,11 +850,15 @@ async function loadPortalData() {
     state.bookingsSchemaPending = false;
   }
 
-  const active = state.projects.filter((project) => ["in_progress", "review"].includes(project.status)).length;
+  const active = state.projects.filter((project) => ["planned", "in_progress", "review"].includes(project.status)).length;
   const completed = state.projects.filter((project) => project.status === "completed").length;
-  const openRequests = state.requests.filter((request) =>
-    ["pending", "accepted", "in_progress"].includes(request.status)
-  ).length;
+  const openRequests =
+    state.requests.filter((request) => ["pending", "accepted", "in_progress"].includes(request.status)).length +
+    state.bookings.filter((b) =>
+      !b.service_request_id &&
+      ["quote_pending", "payment_requested", "failed"].includes(String(b.payment_status || "")) &&
+      !["cancelled", "refunded"].includes(String(b.order_status || ""))
+    ).length;
 
   document.getElementById("client-active-count").textContent = String(active);
   document.getElementById("client-completed-count").textContent = String(completed);
@@ -1303,13 +1436,29 @@ async function start() {
   document.getElementById("profile-email").textContent = state.profile.email || state.user.email || "";
   document.getElementById("profile-full-name").textContent = state.profile.full_name || "Not provided";
   document.getElementById("profile-email-copy").textContent = state.profile.email || state.user.email || "Not provided";
+  const phoneEl = document.getElementById("profile-phone");
+  if (phoneEl) {
+    phoneEl.textContent = state.profile.mobile_number
+      ? `${state.profile.country_code || "+91"} ${state.profile.mobile_number}`
+      : "Not provided";
+  }
+  const dobEl = document.getElementById("profile-dob");
+  if (dobEl) {
+    dobEl.textContent = state.profile.date_of_birth
+      ? formatDate(state.profile.date_of_birth, { year: "numeric", month: "long", day: "numeric" })
+      : "Not provided";
+  }
+  const statusEl = document.getElementById("profile-status");
+  if (statusEl) {
+    statusEl.textContent = formatAccountStatusLabel(state.profile.account_status);
+  }
   document.getElementById("profile-role").textContent = humanize(state.profile.role);
   document.getElementById("profile-created").textContent = formatDate(state.profile.created_at, {
     year: "numeric",
     month: "long",
     day: "numeric"
   });
-  document.getElementById("client-avatar").textContent = name.slice(0, 1).toUpperCase();
+  void renderAvatarBadge(document.getElementById("client-avatar"), state.client, state.profile);
   await loadPortalData();
   loading.hidden = true;
   errorBox.hidden = true;

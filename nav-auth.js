@@ -1,15 +1,29 @@
 import { getPortalClient } from "./portal-core.js";
+import {
+  clearNavProfileCache,
+  computeInitials,
+  extractFirstName,
+  flushPendingAvatarForUser,
+  getSignedAvatarUrl,
+  readNavProfileCache,
+  writeNavProfileCache,
+} from "./account-utils.js";
 
 const desktopSlot = document.getElementById("nav-auth-desktop");
 const mobileSlot = document.getElementById("nav-auth-mobile");
-const mobileMenu = document.getElementById("mobile");
+const mobileDrawer = document.getElementById("mobile") || document.getElementById("mobile-menu");
 
 if (desktopSlot || mobileSlot) {
   let client = null;
   let authCheckId = 0;
-  let currentKey = "logged-out";
+  let currentKey = "";
+  let activeProfileState = null;
 
-  function createProfileIcon() {
+  function setHtmlAuthState(value) {
+    document.documentElement.dataset.authState = value;
+  }
+
+  function createFallbackUserSvg() {
     const svgNS = "http://www.w3.org/2000/svg";
     const svg = document.createElementNS(svgNS, "svg");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -47,8 +61,17 @@ if (desktopSlot || mobileSlot) {
     return svg;
   }
 
-  function closeMobileMenu() {
-    mobileMenu?.classList.remove("open");
+  function closeMobileDrawer() {
+    if (!mobileDrawer) return;
+    mobileDrawer.classList.remove("open", "is-open");
+    if (mobileDrawer.id === "mobile-menu") {
+      mobileDrawer.setAttribute("aria-hidden", "true");
+      const toggle = document.getElementById("nav-toggle");
+      toggle?.setAttribute("aria-expanded", "false");
+    } else {
+      const menuBtn = document.getElementById("menu");
+      menuBtn?.setAttribute("aria-expanded", "false");
+    }
   }
 
   function closeDesktopMenu() {
@@ -65,9 +88,28 @@ if (desktopSlot || mobileSlot) {
 
     const label = document.createElement("span");
     label.textContent = "Login";
-    link.append(createProfileIcon(), label);
-    link.addEventListener("click", closeMobileMenu);
+    link.append(createFallbackUserSvg(), label);
+    link.addEventListener("click", closeMobileDrawer);
     return link;
+  }
+
+  function createAvatarBadge({ initials, avatarUrl }) {
+    const badge = document.createElement("span");
+    badge.className = "nav-avatar-badge";
+    badge.setAttribute("aria-hidden", "true");
+    badge.textContent = initials || "PE";
+
+    if (avatarUrl) {
+      const img = document.createElement("img");
+      img.src = avatarUrl;
+      img.alt = "";
+      img.decoding = "async";
+      img.addEventListener("error", () => {
+        badge.textContent = initials || "PE";
+      });
+      badge.replaceChildren(img);
+    }
+    return badge;
   }
 
   function publishAuthState(detail) {
@@ -76,10 +118,15 @@ if (desktopSlot || mobileSlot) {
   }
 
   function renderLoggedOut() {
+    setHtmlAuthState("anonymous");
+    activeProfileState = null;
     publishAuthState({ session: null, profile: null });
-    if (currentKey === "logged-out" &&
-        (!desktopSlot || desktopSlot.querySelector(".login-link")) &&
-        (!mobileSlot || mobileSlot.querySelector(".login-link"))) {
+
+    if (
+      currentKey === "logged-out" &&
+      (!desktopSlot || desktopSlot.querySelector(".login-link")) &&
+      (!mobileSlot || mobileSlot.querySelector(".login-link"))
+    ) {
       return;
     }
     currentKey = "logged-out";
@@ -100,11 +147,17 @@ if (desktopSlot || mobileSlot) {
     });
 
     try {
+      clearNavProfileCache();
       const { error } = await client.auth.signOut();
       if (error) throw error;
       closeDesktopMenu();
-      closeMobileMenu();
+      closeMobileDrawer();
       renderLoggedOut();
+
+      const fileName = window.location.pathname.split("/").pop()?.toLowerCase() || "";
+      if (["profile.html", "dashboard.html", "admin.html"].includes(fileName)) {
+        window.location.replace("login.html");
+      }
     } catch (error) {
       console.error("Navbar sign-out failed.", { code: error?.code });
       logoutButtons.forEach((button) => {
@@ -114,7 +167,20 @@ if (desktopSlot || mobileSlot) {
     }
   }
 
-  function buildProfileWidget({ name, role, variant }) {
+  function buildMenuItem({ label, href, prefix, isDesktop }) {
+    const item = document.createElement("a");
+    item.className = `${prefix}__item`;
+    item.href = href;
+    item.textContent = label;
+    if (isDesktop) item.setAttribute("role", "menuitem");
+    item.addEventListener("click", () => {
+      closeDesktopMenu();
+      closeMobileDrawer();
+    });
+    return item;
+  }
+
+  function buildProfileWidget({ fullName, firstName, email, initials, role, avatarUrl, variant }) {
     const isAdmin = role === "admin";
     const isDesktop = variant === "desktop";
     const prefix = isDesktop ? "nav-profile" : "mobile-profile";
@@ -134,9 +200,9 @@ if (desktopSlot || mobileSlot) {
 
     const nameSpan = document.createElement("span");
     nameSpan.className = `${prefix}__name`;
-    nameSpan.textContent = name;
+    nameSpan.textContent = isDesktop ? firstName : (fullName || firstName);
 
-    trigger.append(createProfileIcon(), nameSpan);
+    trigger.append(createAvatarBadge({ initials, avatarUrl }), nameSpan);
 
     if (isAdmin) {
       const badge = document.createElement("span");
@@ -155,17 +221,28 @@ if (desktopSlot || mobileSlot) {
       menu.setAttribute("role", "menu");
     }
 
-    const dashboardLink = document.createElement("a");
-    dashboardLink.className = `${prefix}__item`;
-    dashboardLink.href = isAdmin ? "admin.html" : "dashboard.html";
-    dashboardLink.textContent = isAdmin ? "Admin Dashboard" : "My Dashboard";
     if (isDesktop) {
-      dashboardLink.setAttribute("role", "menuitem");
+      const header = document.createElement("div");
+      header.className = "nav-profile__header";
+      const strongName = document.createElement("strong");
+      strongName.textContent = fullName || firstName;
+      const smallEmail = document.createElement("span");
+      smallEmail.textContent = email || (isAdmin ? "Studio Admin" : "Customer Account");
+      header.append(strongName, smallEmail);
+      menu.appendChild(header);
     }
-    dashboardLink.addEventListener("click", () => {
-      closeDesktopMenu();
-      closeMobileMenu();
-    });
+
+    const links = [
+      buildMenuItem({ label: "My Profile", href: "profile.html", prefix, isDesktop }),
+      buildMenuItem({ label: "My Bookings", href: "dashboard.html?view=orders", prefix, isDesktop }),
+      buildMenuItem({ label: "Account Settings", href: "profile.html#settings", prefix, isDesktop }),
+    ];
+
+    if (isAdmin) {
+      links.unshift(
+        buildMenuItem({ label: "Admin Dashboard", href: "admin.html", prefix, isDesktop })
+      );
+    }
 
     const logoutButton = document.createElement("button");
     logoutButton.type = "button";
@@ -179,7 +256,7 @@ if (desktopSlot || mobileSlot) {
       void handleLogout();
     });
 
-    menu.append(dashboardLink, logoutButton);
+    menu.append(...links, logoutButton);
 
     trigger.addEventListener("click", (event) => {
       event.stopPropagation();
@@ -192,30 +269,61 @@ if (desktopSlot || mobileSlot) {
     return container;
   }
 
-  function renderAuthenticated({ name, role }) {
-    const nextKey = `${role}:${name}`;
-    if (currentKey === nextKey &&
-        (!desktopSlot || desktopSlot.querySelector(".nav-profile")) &&
-        (!mobileSlot || mobileSlot.querySelector(".mobile-profile"))) {
+  function renderAuthenticated(data) {
+    setHtmlAuthState("authenticated");
+    const nextKey = `${data.role}:${data.firstName}:${data.fullName}:${data.avatarUrl || "initials"}`;
+    if (
+      currentKey === nextKey &&
+      (!desktopSlot || desktopSlot.querySelector(".nav-profile")) &&
+      (!mobileSlot || mobileSlot.querySelector(".mobile-profile"))
+    ) {
       return;
     }
     currentKey = nextKey;
 
     if (desktopSlot) {
       desktopSlot.replaceChildren(
-        buildProfileWidget({ name, role, variant: "desktop" })
+        buildProfileWidget({ ...data, variant: "desktop" })
       );
     }
     if (mobileSlot) {
       mobileSlot.replaceChildren(
-        buildProfileWidget({ name, role, variant: "mobile" })
+        buildProfileWidget({ ...data, variant: "mobile" })
       );
+    }
+  }
+
+  function tryOptimisticCacheRender() {
+    try {
+      const raw = localStorage.getItem("sb-fsigcsdmaerpvyqyszwx-auth-token");
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      const session = parsed?.currentSession || parsed?.session || parsed;
+      const userId = session?.user?.id;
+      if (!userId) return;
+
+      const cached = readNavProfileCache(userId);
+      if (!cached || (cached.accountStatus && cached.accountStatus !== "active")) return;
+
+      const viewData = {
+        fullName: cached.fullName || cached.firstName || "Account",
+        firstName: cached.firstName || "Account",
+        email: session.user.email || "",
+        initials: cached.initials || computeInitials(cached.fullName, session.user.email),
+        role: cached.role || "customer",
+        avatarUrl: null,
+      };
+      activeProfileState = viewData;
+      renderAuthenticated(viewData);
+    } catch {
+      // Fall back to live verification cleanly
     }
   }
 
   async function syncAuthUi(session) {
     const requestId = ++authCheckId;
     if (!session?.user?.id) {
+      clearNavProfileCache();
       renderLoggedOut();
       return;
     }
@@ -224,13 +332,14 @@ if (desktopSlot || mobileSlot) {
       const { data: userData, error: userError } = await client.auth.getUser();
       if (requestId !== authCheckId) return;
       if (userError || !userData?.user || userData.user.id !== session.user.id) {
+        clearNavProfileCache(session.user.id);
         renderLoggedOut();
         return;
       }
 
       const { data: profile, error: profileError } = await client
         .from("profiles")
-        .select("id, full_name, email, role")
+        .select("id, full_name, email, avatar_path, role, account_status")
         .eq("id", userData.user.id)
         .maybeSingle();
       if (requestId !== authCheckId) return;
@@ -240,16 +349,48 @@ if (desktopSlot || mobileSlot) {
         return;
       }
 
-      const rawName = profile.full_name ||
-        userData.user.user_metadata?.full_name ||
-        profile.email ||
-        userData.user.email ||
-        "";
-      const displayName = String(rawName).trim() ||
-        (profile.role === "admin" ? "Admin" : "Account");
+      if (profile.account_status && profile.account_status !== "active") {
+        clearNavProfileCache(userData.user.id);
+        await client.auth.signOut().catch(() => {});
+        renderLoggedOut();
+        return;
+      }
 
-      renderAuthenticated({ name: displayName, role: profile.role });
-      publishAuthState({ session, profile: { ...profile, displayName } });
+      const uploaded = await flushPendingAvatarForUser(client, userData.user, profile.avatar_path);
+      if (requestId !== authCheckId) return;
+      const activeProfile = uploaded?.profile || profile;
+
+      writeNavProfileCache(userData.user.id, activeProfile);
+
+      const fullName = String(
+        activeProfile.full_name ||
+        userData.user.user_metadata?.full_name ||
+        activeProfile.email ||
+        userData.user.email ||
+        ""
+      ).trim() || (activeProfile.role === "admin" ? "Admin" : "Member");
+      const email = activeProfile.email || userData.user.email || "";
+      const firstName = extractFirstName(fullName, email, activeProfile.role);
+      const initials = computeInitials(fullName, email);
+
+      const avatarUrl = uploaded?.signedUrl ||
+        (activeProfile.avatar_path ? await getSignedAvatarUrl(client, activeProfile.avatar_path) : null);
+      if (requestId !== authCheckId) return;
+
+      const viewData = {
+        fullName,
+        firstName,
+        email,
+        initials,
+        role: activeProfile.role,
+        avatarUrl,
+      };
+      activeProfileState = viewData;
+      renderAuthenticated(viewData);
+      publishAuthState({
+        session,
+        profile: { ...activeProfile, displayName: fullName, firstName },
+      });
     } catch (error) {
       if (requestId !== authCheckId) return;
       console.error("Could not verify navbar auth state.", { code: error?.code });
@@ -275,6 +416,43 @@ if (desktopSlot || mobileSlot) {
     }
   });
 
+  window.addEventListener("priyatam:profile-updated", async (event) => {
+    const updated = event?.detail?.profile;
+    if (!updated) return;
+    const avatarUrl =
+      event.detail.signedAvatarUrl !== undefined
+        ? event.detail.signedAvatarUrl
+        : (updated.avatar_path && client ? await getSignedAvatarUrl(client, updated.avatar_path) : null);
+    const email = updated.email || activeProfileState?.email || "";
+    const fullName = String(updated.full_name || "").trim() || activeProfileState?.fullName || "Member";
+    const viewData = {
+      fullName,
+      firstName: extractFirstName(fullName, email, updated.role),
+      email,
+      initials: computeInitials(fullName, email),
+      role: updated.role || activeProfileState?.role || "customer",
+      avatarUrl,
+    };
+    activeProfileState = viewData;
+    renderAuthenticated(viewData);
+  });
+
+  window.addEventListener("storage", (event) => {
+    if (event.key === "sb-fsigcsdmaerpvyqyszwx-auth-token" && !event.newValue) {
+      clearNavProfileCache();
+      renderLoggedOut();
+      return;
+    }
+    if (event.key && event.key.startsWith("priyatam:nav-profile:")) {
+      client?.auth.getSession().then(({ data }) => {
+        if (data?.session) void syncAuthUi(data.session);
+      }).catch(() => {});
+    }
+  });
+
+  // Synchronously paint cached profile pill if already logged in (eliminates Login flash)
+  tryOptimisticCacheRender();
+
   try {
     client = getPortalClient({ reuseAuthClient: true });
     let initialHandled = false;
@@ -285,6 +463,7 @@ if (desktopSlot || mobileSlot) {
       }
       if (event === "SIGNED_OUT" || !session?.user) {
         authCheckId += 1;
+        clearNavProfileCache();
         renderLoggedOut();
         return;
       }

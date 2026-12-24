@@ -57,13 +57,20 @@ jobs:
           done < <(git ls-files --cached --others --exclude-standard -z)
 
           required_public_files=(
+            account-utils.js
             admin.html
             dashboard.html
             index.html
             login.html
+            profile.html
             CNAME
             auth.css
             auth.js
+            nav-auth-pre.js
+            nav-auth.css
+            nav-auth.js
+            profile.css
+            profile.js
             script.js
             style.css
             portfolio-live.js
