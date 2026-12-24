@@ -921,7 +921,7 @@ function renderPaymentHistory() {
     const matchesReceipt = !receiptFilter || p.receipt_email_status === receiptFilter;
     return matchesStatus && matchesReceipt && matchesSearch(
       b?.client_name, b?.client_email, b?.booking_code, b?.project_title,
-      pr?.request_code, p.razorpay_payment_id, p.razorpay_order_id
+      pr?.request_code, p.gateway_payment_id, p.gateway_order_id, p.razorpay_payment_id, p.razorpay_order_id
     );
   });
 
@@ -930,7 +930,9 @@ function renderPaymentHistory() {
       const b = bookingsById.get(p.booking_id);
       const totalQuoted = p.total_project_paise ?? b?.total_quoted_paise;
       const remBalance = p.remaining_balance_after_paise;
-      const canResend = ["captured", "partially_refunded"].includes(p.status) && Boolean(p.razorpay_payment_id);
+      const payId = p.gateway_payment_id || p.razorpay_payment_id;
+      const orderId = p.gateway_order_id || p.razorpay_order_id;
+      const canResend = ["captured", "partially_refunded"].includes(p.status) && Boolean(payId);
       return `
         <tr>
           <td><strong>${escapeHTML(b?.client_name || "Client")}</strong><small class="table-subtext">${escapeHTML(b?.client_email || "")}</small></td>
@@ -938,8 +940,8 @@ function renderPaymentHistory() {
           <td>${escapeHTML(formatInrPaise(totalQuoted))}</td>
           <td><strong>${escapeHTML(formatInrPaise(p.amount_paise))}</strong></td>
           <td>${escapeHTML(remBalance !== null && remBalance !== undefined ? formatInrPaise(remBalance) : "—")}</td>
-          <td><small class="mono-id">${escapeHTML(p.razorpay_payment_id || "Pending")}</small></td>
-          <td><small class="mono-id">${escapeHTML(p.razorpay_order_id || "—")}</small></td>
+          <td><small class="mono-id">${escapeHTML(payId || "Pending")}</small></td>
+          <td><small class="mono-id">${escapeHTML(orderId || "—")}</small></td>
           <td>${escapeHTML(formatDateTime(p.created_at))}</td>
           <td>${statusBadge(p.status)}${p.failure_reason ? `<small class="table-subtext">${escapeHTML(p.failure_reason)}</small>` : ""}</td>
           <td>
@@ -1481,10 +1483,10 @@ async function openBookingManageDialog(bookingId) {
           <span>${escapeHTML(formatInrPaise(p.amount_paise))} · ${escapeHTML(humanize(p.status))}</span>
           <small>${escapeHTML(formatDateTime(p.created_at))}</small>
         </div>
-        <small>Order: ${escapeHTML(p.razorpay_order_id || "—")} · Payment: ${escapeHTML(p.razorpay_payment_id || "Pending")} ${p.method ? `· ${escapeHTML(p.method.toUpperCase())}` : ""} ${p.razorpay_refund_id ? `· Refund: ${escapeHTML(p.razorpay_refund_id)}` : ""}</small>
+        <small>Order: ${escapeHTML(p.gateway_order_id || p.razorpay_order_id || "—")} · Payment: ${escapeHTML(p.gateway_payment_id || p.razorpay_payment_id || "Pending")} ${p.method ? `· ${escapeHTML(p.method.toUpperCase())}` : ""} ${(p.gateway_refund_id || p.razorpay_refund_id) ? `· Refund: ${escapeHTML(p.gateway_refund_id || p.razorpay_refund_id)}` : ""}</small>
         ${p.failure_reason ? `<small style="color:var(--portal-red);">${escapeHTML(p.failure_reason)}</small>` : ""}
       </article>`).join("")
-    : emptyState("No Razorpay transactions yet.");
+    : emptyState("No payment transactions yet.");
 
   const capturedPay = payments.find((p) => p.status === "captured");
   const refundForm = document.getElementById("booking-refund-form");
@@ -1711,7 +1713,7 @@ async function processBookingRefund(event) {
   }
 
   submit.disabled = true;
-  setFeedback(feedback, "Processing secure server-side Razorpay refund…");
+  setFeedback(feedback, "Processing secure server-side Cashfree refund…");
   try {
     const res = await callAdminEdgeAction("booking-admin-action", {
       action: "refund",
@@ -1721,7 +1723,7 @@ async function processBookingRefund(event) {
       confirmed: true
     });
     setFeedback(feedback, `Refund processed (${res.refund_id}).`, "success");
-    showNotice("Razorpay refund issued.");
+    showNotice("Cashfree refund issued.");
     await loadData();
     await openBookingManageDialog(bookingId);
   } catch (err) {

@@ -2,3 +2,10 @@ project_id = "fsigcsdmaerpvyqyszwx"
 
 [functions.public-portfolio]
 verify_jwt = false
+
+[functions.cashfree-webhook]
+verify_jwt = false
+
+[functions.ai-assistant]
+verify_jwt = false
+

@@ -7,7 +7,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="googlebot" content="noindex, nofollow">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://checkout.razorpay.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://fsigcsdmaerpvyqyszwx.supabase.co https://lh3.googleusercontent.com https://*.razorpay.com; media-src 'self' blob: https://fsigcsdmaerpvyqyszwx.supabase.co; connect-src 'self' https://fsigcsdmaerpvyqyszwx.supabase.co wss://fsigcsdmaerpvyqyszwx.supabase.co https://*.storage.supabase.co https://cdn.jsdelivr.net https://api.razorpay.com https://checkout.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; object-src 'none'; base-uri 'self'; form-action 'self';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net https://sdk.cashfree.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https://fsigcsdmaerpvyqyszwx.supabase.co https://lh3.googleusercontent.com https://*.cashfree.com; media-src 'self' blob: https://fsigcsdmaerpvyqyszwx.supabase.co; connect-src 'self' https://fsigcsdmaerpvyqyszwx.supabase.co wss://fsigcsdmaerpvyqyszwx.supabase.co https://*.storage.supabase.co https://cdn.jsdelivr.net https://api.cashfree.com https://sandbox.cashfree.com https://*.cashfree.com; frame-src 'self' https://sdk.cashfree.com https://api.cashfree.com https://sandbox.cashfree.com https://*.cashfree.com; object-src 'none'; base-uri 'self'; form-action 'self' https://api.cashfree.com https://sandbox.cashfree.com https://*.cashfree.com;">
   <title>Client Portal | Priyatam Edits</title>
   <link rel="icon" href="profile.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -160,8 +160,8 @@
             <a class="button button-primary" href="booking.html">Request New Quote <span aria-hidden="true">＋</span></a>
           </div>
           <div class="test-mode-banner" role="note">
-            <span class="test-mode-pill">TEST MODE</span>
-            <span>Razorpay Test Mode is configured for safe sandbox verification. No real money is charged while Test Mode is active.</span>
+            <span class="test-mode-pill">CASHFREE SECURE</span>
+            <span>Payments are processed in INR via Cashfree Payments (UPI, Cards, Net Banking, Wallets) against your studio-verified quotation.</span>
           </div>
           <div class="form-feedback" id="client-payments-feedback" role="status" aria-live="polite"></div>
 
@@ -180,7 +180,7 @@
                     <th>Ref / Payment Type</th>
                     <th>Amount Paid</th>
                     <th>Total / Remaining</th>
-                    <th>Razorpay IDs</th>
+                    <th>Gateway IDs</th>
                     <th>Method</th>
                     <th>Date &amp; Time</th>
                     <th>Status</th>
@@ -303,7 +303,7 @@
     </main>
   </div>
 
-  <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
+  <script src="https://sdk.cashfree.com/js/v3/cashfree.js" defer></script>
   <script src="supabase-config.js"></script>
   <script type="module" src="auth.js"></script>
   <script type="module" src="portal-client.js"></script>

@@ -3,9 +3,12 @@ import { getPortalClient, humanize } from "./portal-core.js";
 const params = new URLSearchParams(window.location.search);
 const rawBookingId = params.get("booking_id") || "";
 const rawPaymentRequestId = params.get("payment_request_id") || "";
+const rawOrderId = params.get("order_id") || "";
 const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const orderIdRe = /^[A-Za-z0-9_-]{3,64}$/;
 const bookingId = uuidRe.test(rawBookingId) ? rawBookingId : "";
 const paymentRequestId = uuidRe.test(rawPaymentRequestId) ? rawPaymentRequestId : "";
+const redirectOrderId = orderIdRe.test(rawOrderId) ? rawOrderId : "";
 
 const badge = document.getElementById("result-badge");
 const title = document.getElementById("result-title");
@@ -62,7 +65,7 @@ function renderVerifiedState(status, details) {
     title.textContent = normalized === "partial_paid"
       ? "Advance payment verified — receipt emailed."
       : "Payment verified — receipt emailed.";
-    message.textContent = "Your transaction is verified via Razorpay and an official receipt has been emailed to your registered address. View or download it anytime in My Payments.";
+    message.textContent = "Your transaction is verified and an official receipt has been emailed to your registered address. View or download it anytime in My Payments.";
     retryBtn.hidden = true;
   } else if (normalized === "failed") {
     title.textContent = "Payment could not be completed.";
@@ -106,10 +109,31 @@ async function loadVerifiedState() {
       return;
     }
 
+    // Reconcile server-side Cashfree payment state when redirected back with order_id.
+    const cfg = window.PRIYATAM_SUPABASE_CONFIG;
+    if (redirectOrderId && cfg?.url && cfg?.publishableKey && sessionData.session.access_token) {
+      try {
+        await fetch(`${cfg.url}/functions/v1/verify-payment`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${sessionData.session.access_token}`,
+            "apikey": cfg.publishableKey
+          },
+          body: JSON.stringify({
+            order_id: redirectOrderId,
+            ...(paymentRequestId ? { payment_request_id: paymentRequestId } : {})
+          })
+        });
+      } catch {
+        // DB state check below still renders verified authoritative state or safe pending notice.
+      }
+    }
+
     const [{ data: booking }, { data: payments }] = await Promise.all([
       client.from("bookings").select("*").eq("id", bookingId).maybeSingle(),
       client.from("booking_payments")
-        .select("amount_paise, status, razorpay_payment_id, razorpay_order_id, created_at")
+        .select("amount_paise, status, payment_gateway, gateway_payment_id, gateway_order_id, razorpay_payment_id, razorpay_order_id, created_at")
         .eq("booking_id", bookingId)
         .order("created_at", { ascending: false })
         .limit(1)
@@ -151,8 +175,8 @@ async function loadVerifiedState() {
       amount: latestPay?.amount_paise ? formatInr(latestPay.amount_paise) : "—",
       total: booking.total_quoted_paise ? formatInr(booking.total_quoted_paise) : "Pending Studio Quote",
       remaining: remainingPaise !== null ? formatInr(remainingPaise) : "—",
-      paymentId: latestPay?.razorpay_payment_id || "—",
-      orderId: latestPay?.razorpay_order_id || "—"
+      paymentId: latestPay?.gateway_payment_id || latestPay?.razorpay_payment_id || "—",
+      orderId: latestPay?.gateway_order_id || latestPay?.razorpay_order_id || "—"
     });
   } catch {
     renderUnverifiedNotice(false);

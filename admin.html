@@ -135,8 +135,8 @@
         </section>
 
         <section class="portal-view" id="admin-view-payment-requests" aria-labelledby="pr-title" hidden>
-          <div class="section-heading"><div><p class="eyebrow">ADMIN CONTROLLED PRICING</p><h2 id="pr-title">Create Payment Request</h2></div><span class="test-mode-pill">RAZORPAY TEST MODE</span></div>
-          <p class="section-note">Only administrators can set custom project quotations in INR. Clients cannot edit requested amounts. Checkouts use Razorpay Test Mode until switched to Live Mode.</p>
+          <div class="section-heading"><div><p class="eyebrow">ADMIN CONTROLLED PRICING</p><h2 id="pr-title">Create Payment Request</h2></div><span class="test-mode-pill">CASHFREE PAYMENTS</span></div>
+          <p class="section-note">Only administrators can set custom project quotations in INR. Clients cannot edit requested amounts. Payments are processed securely via Cashfree.</p>
           <p class="form-note" id="pr-schema-warning" role="status" hidden>Payment requests table is pending database migration.</p>
 
           <div class="split-layout">
@@ -226,7 +226,7 @@
         </section>
 
         <section class="portal-view" id="admin-view-payment-history" aria-labelledby="ph-title" hidden>
-          <div class="section-heading"><div><p class="eyebrow">VERIFIED LEDGER &amp; EMAIL RECEIPTS</p><h2 id="ph-title">Payment History</h2></div><span class="test-mode-pill">RAZORPAY TEST MODE</span></div>
+          <div class="section-heading"><div><p class="eyebrow">VERIFIED LEDGER &amp; EMAIL RECEIPTS</p><h2 id="ph-title">Payment History</h2></div><span class="test-mode-pill">CASHFREE LEDGER</span></div>
           <div class="table-filters-row">
             <div class="filter-row">
               <label for="payment-history-status-filter">Payment Status</label>
@@ -260,8 +260,8 @@
                     <th>Total Quotation</th>
                     <th>Amount Received</th>
                     <th>Remaining Balance</th>
-                    <th>Razorpay Payment ID</th>
-                    <th>Razorpay Order ID</th>
+                    <th>Gateway Payment ID</th>
+                    <th>Gateway Order ID</th>
                     <th>Payment Date</th>
                     <th>Payment Status</th>
                     <th>Receipt Email</th>
@@ -575,7 +575,7 @@
     </div>
 
     <div class="content-panel compact-panel">
-      <div class="panel-heading"><div><p class="eyebrow">PAYMENT HISTORY &amp; REFUNDS</p><h3>Razorpay transactions</h3></div></div>
+      <div class="panel-heading"><div><p class="eyebrow">PAYMENT HISTORY &amp; REFUNDS</p><h3>Gateway transactions</h3></div></div>
       <div class="stack-list" id="admin-booking-payments"></div>
       <form class="portal-form refund-panel" id="booking-refund-form" hidden>
         <input id="refund-booking-id" type="hidden">
@@ -589,7 +589,7 @@
             <input id="refund-reason" type="text" maxlength="200" required placeholder="Reason for refund">
           </div>
         </div>
-        <label class="checkbox-inline"><input id="refund-confirm-check" type="checkbox" required> Confirm issuing this refund via Razorpay (cannot be undone)</label>
+        <label class="checkbox-inline"><input id="refund-confirm-check" type="checkbox" required> Confirm issuing this refund via Cashfree (cannot be undone)</label>
         <div class="dialog-actions">
           <button class="button button-primary" type="submit">Issue Server-Side Refund</button>
         </div>

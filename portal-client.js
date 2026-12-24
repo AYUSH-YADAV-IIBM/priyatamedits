@@ -210,6 +210,8 @@ function renderPayments() {
       const totalQuoted = pay.total_project_paise ?? booking?.total_quoted_paise;
       const remBalance = pay.remaining_balance_after_paise;
       const canDownloadReceipt = ["captured", "partially_refunded"].includes(pay.status);
+      const gatewayPayId = pay.gateway_payment_id || pay.razorpay_payment_id;
+      const gatewayOrderId = pay.gateway_order_id || pay.razorpay_order_id;
       return `
         <tr>
           <td>
@@ -226,8 +228,8 @@ function renderPayments() {
             <small class="table-subtext">Bal: ${escapeHTML(remBalance !== null && remBalance !== undefined ? formatCurrencyInr(remBalance) : "—")}</small>
           </td>
           <td>
-            <small class="table-subtext">Pay: ${escapeHTML(pay.razorpay_payment_id || "Pending")}</small>
-            <small class="table-subtext">Ord: ${escapeHTML(pay.razorpay_order_id || "—")}</small>
+            <small class="table-subtext">Pay: ${escapeHTML(gatewayPayId || "Pending")}</small>
+            <small class="table-subtext">Ord: ${escapeHTML(gatewayOrderId || "—")}</small>
           </td>
           <td>${escapeHTML(pay.method ? pay.method.toUpperCase() : "—")}</td>
           <td>${escapeHTML(formatDateTime(pay.created_at))}</td>
@@ -289,8 +291,8 @@ function downloadPaymentReceipt(paymentId) {
       <tr><td>Total Project Quotation</td><td>${escapeHTML(formatCurrencyInr(pay.total_project_paise ?? booking?.total_quoted_paise))}</td></tr>
       <tr><td>Remaining Balance</td><td>${escapeHTML(formatCurrencyInr(pay.remaining_balance_after_paise ?? 0))}</td></tr>
       <tr><td>Currency</td><td>${escapeHTML(pay.currency || "INR")}</td></tr>
-      <tr><td>Razorpay Payment ID</td><td>${escapeHTML(pay.razorpay_payment_id || "—")}</td></tr>
-      <tr><td>Razorpay Order ID</td><td>${escapeHTML(pay.razorpay_order_id || "—")}</td></tr>
+      <tr><td>${escapeHTML(pay.payment_gateway === "razorpay" || (!pay.gateway_payment_id && pay.razorpay_payment_id) ? "Razorpay" : "Cashfree")} Payment ID</td><td>${escapeHTML(pay.gateway_payment_id || pay.razorpay_payment_id || "—")}</td></tr>
+      <tr><td>${escapeHTML(pay.payment_gateway === "razorpay" || (!pay.gateway_order_id && pay.razorpay_order_id) ? "Razorpay" : "Cashfree")} Order ID</td><td>${escapeHTML(pay.gateway_order_id || pay.razorpay_order_id || "—")}</td></tr>
       ${methodRow}
       <tr><td>Payment Date &amp; Time</td><td>${escapeHTML(paidDate)}</td></tr>
     </table>
@@ -323,7 +325,7 @@ async function handlePaymentDecision(requestId, decision) {
     return;
   }
   setFeedback(feedback, decision === "accepted"
-    ? "Quotation accepted. Click Pay Now to proceed with Razorpay checkout."
+    ? "Quotation accepted. Click Pay Now to proceed with Cashfree checkout."
     : "Quotation declined. Our studio team has been notified.", "success");
   await loadPortalData();
 }
@@ -351,73 +353,84 @@ async function callPaymentEdgeFunction(fnName, payload) {
     body = null;
   }
   if (!response.ok) {
-    throw new Error(body?.error || `Payment request failed (${response.status}).`);
+    const err = new Error(body?.error || `Payment request failed (${response.status}).`);
+    err.status = response.status;
+    err.body = body;
+    throw err;
   }
   return body;
 }
 
-async function launchRazorpayCheckout(requestId) {
+async function launchCashfreeCheckout(requestId) {
   const feedback = document.getElementById("client-payments-feedback");
   const pr = state.paymentRequests.find((r) => r.id === requestId);
   if (!pr) return;
 
   try {
-    setFeedback(feedback, `Initializing secure Razorpay checkout for ${pr.request_code}…`);
+    setFeedback(feedback, `Initializing secure Cashfree checkout for ${pr.request_code}…`);
     const orderData = await callPaymentEdgeFunction("create-payment-order", { payment_request_id: requestId });
-    if (typeof window.Razorpay !== "function") {
-      throw new Error("Razorpay Checkout failed to load. Please refresh and try again.");
+    if (typeof window.Cashfree !== "function") {
+      throw new Error("Cashfree Checkout SDK failed to load. Please refresh and try again.");
+    }
+    if (!orderData?.payment_session_id || !orderData?.order_id) {
+      throw new Error("Invalid Cashfree payment session received.");
     }
 
-    const rzp = new window.Razorpay({
-      key: orderData.key_id,
-      amount: orderData.amount_paise,
-      currency: orderData.currency || "INR",
-      name: "Priyatam Edits",
-      description: `${orderData.project_title || "Project"} · ${orderData.request_code}`,
-      order_id: orderData.order_id,
-      prefill: orderData.prefill || {},
-      theme: {
-        color: "#C6A66B",
-        backdrop_color: "#101820"
-      },
-      modal: {
-        ondismiss: () => {
-          setFeedback(feedback, `Checkout dismissed for ${pr.request_code}. Your quotation stays open until expiry.`, "error");
-        }
-      },
-      handler: async (rzpResponse) => {
-        try {
-          setFeedback(feedback, "Verifying Razorpay signature & payment capture with server…");
-          const verified = await callPaymentEdgeFunction("verify-payment", {
-            payment_request_id: requestId,
-            razorpay_order_id: rzpResponse.razorpay_order_id,
-            razorpay_payment_id: rzpResponse.razorpay_payment_id,
-            razorpay_signature: rzpResponse.razorpay_signature
-          });
-          const statusParams = new URLSearchParams({
-            booking_id: orderData.booking_id,
-            payment_request_id: requestId,
-            code: orderData.booking_code,
-            status: verified.verified ? (verified.payment_status === "partial_paid" ? "partial_paid" : "paid") : "pending",
-            payment_id: verified.payment_id || rzpResponse.razorpay_payment_id || "",
-            order_id: verified.order_id || rzpResponse.razorpay_order_id || ""
-          });
-          window.location.assign(`payment-status.html?${statusParams.toString()}`);
-        } catch (err) {
-          setFeedback(feedback, err?.message || "Payment verification failed.", "error");
-          await loadPortalData();
-        }
+    const cashfree = window.Cashfree({
+      mode: orderData.cashfree_mode === "sandbox" ? "sandbox" : "production"
+    });
+
+    const result = await cashfree.checkout({
+      paymentSessionId: orderData.payment_session_id,
+      redirectTarget: "_modal"
+    });
+
+    if (result?.redirect) {
+      return;
+    }
+
+    setFeedback(feedback, "Verifying Cashfree payment status with server…");
+    try {
+      const verified = await callPaymentEdgeFunction("verify-payment", {
+        payment_request_id: requestId,
+        order_id: orderData.order_id
+      });
+      if (verified?.verified) {
+        const statusParams = new URLSearchParams({
+          booking_id: orderData.booking_id,
+          payment_request_id: requestId,
+          code: orderData.booking_code,
+          status: verified.payment_status === "partial_paid" ? "partial_paid" : "paid",
+          payment_id: verified.payment_id || "",
+          order_id: verified.order_id || orderData.order_id,
+          gateway: "cashfree"
+        });
+        window.location.assign(`payment-status.html?${statusParams.toString()}`);
+        return;
       }
-    });
 
-    rzp.on("payment.failed", (failure) => {
-      setFeedback(feedback, failure?.error?.description || "Payment failed. Please retry.", "error");
-      void loadPortalData();
-    });
-
-    rzp.open();
+      if (verified?.payment_status === "pending") {
+        setFeedback(
+          feedback,
+          verified.message || `Payment for ${pr.request_code} is pending confirmation from your bank or UPI app.`
+        );
+      } else {
+        const dismissMsg = result?.error?.message
+          ? result.error.message
+          : `Checkout closed for ${pr.request_code}. Your quotation stays open until expiry.`;
+        setFeedback(feedback, dismissMsg, "error");
+      }
+      await loadPortalData();
+    } catch (verifyErr) {
+      setFeedback(
+        feedback,
+        verifyErr?.message || result?.error?.message || "Payment could not be completed. Please retry.",
+        "error"
+      );
+      await loadPortalData();
+    }
   } catch (err) {
-    setFeedback(feedback, err?.message || "Unable to open Razorpay Checkout.", "error");
+    setFeedback(feedback, err?.message || "Unable to open Cashfree Checkout.", "error");
   }
 }
 
@@ -820,7 +833,7 @@ async function showOrderDetails(bookingId) {
   const [payRes, delivRes] = await Promise.all([
     state.client
       .from("booking_payments")
-      .select("razorpay_order_id, razorpay_payment_id, amount_paise, method, status, created_at")
+      .select("payment_gateway, gateway_order_id, gateway_payment_id, razorpay_order_id, razorpay_payment_id, amount_paise, method, status, created_at")
       .eq("booking_id", booking.id)
       .order("created_at", { ascending: false }),
     state.client
@@ -870,7 +883,7 @@ async function showOrderDetails(bookingId) {
       ${signedRefs.filter(Boolean).length ? `<ul class="deliverable-list">${signedRefs.join("")}</ul>` : emptyState("No reference files attached.")}
 
       <h3>Payment Transactions</h3>
-      ${payments.length ? `<div class="stack-list">${payments.map((p) => `<article class="stack-item"><div class="stack-item-title"><span>${escapeHTML(formatCurrencyInr(p.amount_paise))} · ${escapeHTML(humanize(p.status))}</span><small>${escapeHTML(formatDateTime(p.created_at))}</small></div><small>Payment ID: ${escapeHTML(p.razorpay_payment_id || "Pending")} · Order: ${escapeHTML(p.razorpay_order_id || "—")} ${p.method ? `· ${escapeHTML(p.method.toUpperCase())}` : ""}</small></article>`).join("")}</div>` : emptyState("No online payment attempts yet.")}
+      ${payments.length ? `<div class="stack-list">${payments.map((p) => `<article class="stack-item"><div class="stack-item-title"><span>${escapeHTML(formatCurrencyInr(p.amount_paise))} · ${escapeHTML(humanize(p.status))}</span><small>${escapeHTML(formatDateTime(p.created_at))}</small></div><small>Payment ID: ${escapeHTML(p.gateway_payment_id || p.razorpay_payment_id || "Pending")} · Order: ${escapeHTML(p.gateway_order_id || p.razorpay_order_id || "—")} ${p.method ? `· ${escapeHTML(p.method.toUpperCase())}` : ""}</small></article>`).join("")}</div>` : emptyState("No online payment attempts yet.")}
     </div>`;
 
   await loadOrderMessages(booking.id);
@@ -1195,7 +1208,7 @@ function bindNavigation() {
     }
     const prPayBtn = event.target.closest(".pr-pay-btn");
     if (prPayBtn) {
-      void launchRazorpayCheckout(prPayBtn.dataset.prId);
+      void launchCashfreeCheckout(prPayBtn.dataset.prId);
       return;
     }
     const receiptBtn = event.target.closest(".download-receipt-btn");
